@@ -54,7 +54,7 @@ internal fun StaffPortal(onClient: () -> Unit) {
                 }
             }
             is StaffAuthState.SignedOut -> StaffLoginScreen(current, auth::login, auth::retryRestore, onClient)
-            is StaffAuthState.SignedIn -> StaffCabinet(current, auth::logout, onClient)
+            is StaffAuthState.SignedIn -> StaffCabinet(current, auth, onClient)
         }
     }
 }
@@ -88,7 +88,7 @@ private fun StaffLoginScreen(
 }
 
 @Composable
-private fun StaffCabinet(state: StaffAuthState.SignedIn, onLogout: () -> Unit, onClient: () -> Unit) {
+private fun StaffCabinet(state: StaffAuthState.SignedIn, auth: StaffAuthViewModel, onClient: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 20.dp),
@@ -96,15 +96,17 @@ private fun StaffCabinet(state: StaffAuthState.SignedIn, onLogout: () -> Unit, o
         ) {
             Column(Modifier.weight(1f)) {
                 Label(state.user.fullName)
-                Caption("Демонстрационные данные")
+                Caption(if (state.user.role == Role.OPERATOR) "Оператор" else "Демонстрационные данные")
             }
-            TextButton(onClick = onLogout, enabled = !state.signingOut) {
+            TextButton(onClick = auth::logout, enabled = !state.signingOut) {
                 Text(if (state.signingOut) "Выходим…" else "Выйти")
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (state.user.role) {
-                Role.OPERATOR -> OperatorApp(onClient = onClient)
+                Role.OPERATOR -> if (!state.signingOut) {
+                    OperatorApp(auth.operatorApi, state.user, onClient, auth::sessionExpired)
+                }
                 Role.ADMIN -> AdminApp(onClient = onClient)
                 Role.CLIENT -> Unit
             }
