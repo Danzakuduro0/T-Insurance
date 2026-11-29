@@ -81,6 +81,7 @@ data class OperatorEvent(
     val notification: Boolean = false,
     val correction: PhotoCorrection? = null,
     val originalResult: String = "Царапина · уверенность 64%",
+    val visibleToClient: Boolean = false,
 )
 
 /** Локальный сценарий вёрстки. Операторские команды в API пока не отправляются. */

@@ -75,9 +75,10 @@ internal fun OperatorValue(label: String, value: String, modifier: Modifier = Mo
 }
 
 @Composable
-internal fun OperatorAvatar() {
+internal fun OperatorAvatar(name: String = OperatorName) {
     Box(Modifier.size(32.dp).background(InsuranceColors.Field, CircleShape), contentAlignment = Alignment.Center) {
-        Caption("ЕВ", color = InsuranceColors.Ink)
+        val initials = name.trim().split(Regex("\\s+")).take(2).mapNotNull { it.firstOrNull()?.uppercase() }
+        Caption(initials.joinToString(""), color = InsuranceColors.Ink)
     }
 }
 
