@@ -13,7 +13,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
@@ -42,6 +45,7 @@ fun OperatorMaterialsScreen(
     card: ClaimCard? = null,
     loadPhoto: (suspend (Long) -> ByteArray)? = null,
     onBack: (() -> Unit)? = null,
+    onOpenPdf: ((Long) -> Unit)? = null,
 ) {
     val item = card?.files?.getOrNull(selected)
     val file = item?.file
@@ -103,7 +107,8 @@ fun OperatorMaterialsScreen(
                         val width = maxWidth
                         Box(Modifier.fillMaxSize().graphicsLayer(scaleX = zoom / 100f, scaleY = zoom / 100f)) {
                             if (file != null && loadPhoto != null) {
-                                key(file.id) { StoredOperatorPhoto(file, loadPhoto) }
+                                val area = remember(item?.analysis?.damageArea) { DamageArea.from(item?.analysis?.damageArea) }
+                                key(file.id) { StoredOperatorPhoto(file, loadPhoto, area) }
                             } else if (card == null) OperatorPhoto(Modifier.fillMaxSize())
                             // Область повреждения экспортирована из Figma отдельно от фотографии.
                             if (card == null && selected != 2) Image(
@@ -136,8 +141,12 @@ fun OperatorMaterialsScreen(
                         OperatorTitle(file?.fileLabel ?: "Извещение.pdf")
                         Caption(file?.let { "${it.statusLabel} · ${it.fileSize}" } ?: "PDF · 3 страницы · 1,2 МБ")
                         Text(file?.documentTypeName ?: "Извещение о дорожно-транспортном происшествии")
-                        if (file == null || file.canRead) InsuranceButton("Открыть / скачать PDF", { onDownload(selected) })
-                        else file.hint?.let { OperatorNotice(it, warning = true) }
+                        if (file == null || file.canRead) {
+                            if (file != null && onOpenPdf != null) {
+                                InsuranceButton("Открыть PDF", { onOpenPdf(file.id) }, secondary = true)
+                            }
+                            InsuranceButton("Скачать PDF", { onDownload(selected) })
+                        } else file.hint?.let { OperatorNotice(it, warning = true) }
                     }
                 }
             }
@@ -187,7 +196,7 @@ fun OperatorMaterialsScreen(
 
 @OptIn(ExperimentalResourceApi::class)
 @Composable
-private fun StoredOperatorPhoto(file: ClaimFileDto, load: suspend (Long) -> ByteArray) {
+private fun StoredOperatorPhoto(file: ClaimFileDto, load: suspend (Long) -> ByteArray, area: DamageArea?) {
     if (!file.canRead) {
         Box(Modifier.fillMaxSize().background(InsuranceColors.Field), contentAlignment = Alignment.Center) {
             Caption("Фото недоступно")
@@ -209,7 +218,17 @@ private fun StoredOperatorPhoto(file: ClaimFileDto, load: suspend (Long) -> Byte
     }
     when (val result = loaded) {
         OperatorLoad.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Caption("Загрузка фото…") }
-        is OperatorLoad.Ready -> Image(result.value, file.fileLabel, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        is OperatorLoad.Ready -> {
+            val bitmap = result.value
+            val frame = Modifier.fillMaxSize().drawWithContent {
+                drawContent()
+                if (area != null) {
+                    val bounds = area.inPreview(Size(bitmap.width.toFloat(), bitmap.height.toFloat()), size)
+                    drawRect(InsuranceColors.Yellow, bounds.topLeft, bounds.size, style = Stroke(2.dp.toPx()))
+                }
+            }
+            Image(bitmap, file.fileLabel, frame, contentScale = ContentScale.Fit)
+        }
         is OperatorLoad.Failed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Caption(result.message)
@@ -232,5 +251,5 @@ private fun OperatorFileAnalysis(item: OperatorFileDto) {
         analysis.carPart?.let { OperatorValue("Деталь", it) }
         OperatorValue("Качество фото", if (analysis.qualityOk) "Подходит" else "Требуется проверка")
     }
-    item.foundInOtherClaim?.let { OperatorNotice("Похожий файл в обращении ${it.claimNumber}", warning = true) }
+    item.foundInOtherClaim?.let { OperatorNotice("${it.matchTitle} в обращении ${it.claimNumber}", warning = true) }
 }

@@ -17,6 +17,7 @@ import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.Url
@@ -86,7 +87,12 @@ internal class StaffApiClient(
     }
 
     suspend fun restore(): UserDto? = store.get(RefreshTokenKey)?.let { token ->
-        refresh(http, token).also { clearCachedTokens() }
+        try {
+            refresh(http, token)
+        } catch (error: ApiException) {
+            if (!error.sessionRejected) throw error
+            null
+        }.also { clearCachedTokens() }
     }
 
     suspend fun logout() {
@@ -164,9 +170,12 @@ internal class StaffApiClient(
             remember(session)
         }
     } catch (error: ApiException) {
-        if (error.unauthorized || error.status == HttpStatusCode.Forbidden.value) forget()
+        if (error.sessionRejected) forget()
         throw error
     }
+
+    private val ApiException.sessionRejected: Boolean
+        get() = unauthorized || status == HttpStatusCode.Forbidden.value
 
     private fun remember(session: AuthResponse): UserDto {
         if (session.user.role != Role.OPERATOR && session.user.role != Role.ADMIN) {
@@ -194,6 +203,12 @@ internal class StaffApiClient(
         throw error
     } catch (error: ResponseException) {
         val status = error.response.status
+        if (status == HttpStatusCode.TooManyRequests) {
+            val seconds = error.response.headers[HttpHeaders.RetryAfter]?.toIntOrNull()?.takeIf { it > 0 }
+            if (seconds != null) {
+                throw ApiException(status.value, "Слишком много попыток. Повторите через $seconds с.")
+            }
+        }
         val message = try {
             error.response.body<ErrorResponse>().message
         } catch (cancelled: CancellationException) {

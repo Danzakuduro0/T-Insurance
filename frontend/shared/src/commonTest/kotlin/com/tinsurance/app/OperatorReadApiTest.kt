@@ -16,6 +16,7 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
@@ -196,6 +197,42 @@ class OperatorReadApiTest {
             assertEquals(1, refreshRequests)
         } finally {
             releaseRefresh.complete(Unit)
+            client.close()
+        }
+    }
+
+    @Test
+    fun parallelExpiredRequestsShareOneRefresh() = runTest {
+        val bothExpired = CompletableDeferred<Unit>()
+        var expiredRequests = 0
+        var refreshRequests = 0
+        val client = client { request ->
+            when (request.url.encodedPath) {
+                OperatorApi.REFRESH -> {
+                    refreshRequests++
+                    check(refreshRequests == 1)
+                    respondJson(session("next-access", "next-refresh"))
+                }
+                OperatorApi.QUEUE -> {
+                    if (request.headers[HttpHeaders.Authorization] == "Bearer next-access") {
+                        respondJson(Json.encodeToString(Page(listOf(operatorQueueItem(42)), 1, 5, 0)))
+                    } else {
+                        expiredRequests++
+                        if (expiredRequests == 2) bothExpired.complete(Unit)
+                        bothExpired.await()
+                        respondJson("""{"error":"UNAUTHORIZED"}""", HttpStatusCode.Unauthorized)
+                    }
+                }
+                else -> error("Unexpected request")
+            }
+        }
+        try {
+            val first = async { client.queue(OperatorQueueFilters(), 5, 0) }
+            val second = async { client.queue(OperatorQueueFilters(), 5, 0) }
+            assertEquals(1L, first.await().total)
+            assertEquals(1L, second.await().total)
+            assertEquals(1, refreshRequests)
+        } finally {
             client.close()
         }
     }

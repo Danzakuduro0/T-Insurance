@@ -63,6 +63,7 @@ kotlin {
         }
         webMain.dependencies {
             implementation(libs.ktor.clientJs)
+            implementation(libs.wrappers.browser)
         }
         commonMain.dependencies {
             implementation(libs.compose.runtime)
@@ -85,9 +86,6 @@ kotlin {
             implementation(libs.kotlin.test)
             implementation(libs.ktor.clientMock)
             implementation(libs.kotlinx.coroutinesTest)
-        }
-        jsMain.dependencies {
-            implementation(libs.wrappers.browser)
         }
     }
 }
