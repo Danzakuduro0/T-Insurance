@@ -68,8 +68,35 @@ class OperatorViewModelTest {
         }
     }
 
+    @Test
+    fun photoPreviewsAreReusedOnlyWithinAnOpenCard() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val api = QueueApi()
+            val model = OperatorViewModel(api) {}
+            val item = operatorQueueItem(42)
+            api.cardLoaded.complete(Unit)
+            model.openClaim(item)
+            advanceUntilIdle()
+
+            model.photoPreview(item.id, 7)
+            model.photoPreview(item.id, 8)
+            model.photoPreview(item.id, 7)
+            assertEquals(listOf(7L, 8L), api.attachmentRequests)
+
+            model.closeCard()
+            model.openClaim(item)
+            advanceUntilIdle()
+            model.photoPreview(item.id, 7)
+            assertEquals(listOf(7L, 8L, 7L), api.attachmentRequests)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
     private class QueueApi : OperatorReadApi {
         val cardLoaded = CompletableDeferred<Unit>()
+        val attachmentRequests = mutableListOf<Long>()
 
         override suspend fun queue(filters: OperatorQueueFilters, limit: Int, offset: Long): Page<QueueItem> =
             if (filters.assignment == QueueAssignment.MINE) {
@@ -82,6 +109,9 @@ class OperatorViewModelTest {
 
         override suspend fun claim(id: Long) = cardLoaded.await().let { operatorClaimCard(id) }
 
-        override suspend fun attachment(claimId: Long, fileId: Long) = byteArrayOf()
+        override suspend fun attachment(claimId: Long, fileId: Long): ByteArray {
+            attachmentRequests += fileId
+            return byteArrayOf(fileId.toByte())
+        }
     }
 }

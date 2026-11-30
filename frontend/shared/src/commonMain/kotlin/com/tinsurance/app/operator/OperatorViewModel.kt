@@ -47,6 +47,8 @@ internal class OperatorViewModel(
     private var queueJob: Job? = null
     private var directionsJob: Job? = null
     private var cardJob: Job? = null
+    private val photoCache = linkedMapOf<Long, ByteArray>()
+    private var photoCacheGeneration = 0L
 
     init {
         loadQueue(0)
@@ -84,7 +86,32 @@ internal class OperatorViewModel(
 
     fun closeCard() {
         cardJob?.cancel()
+        resetPhotoCache()
         _state.update { it.copy(card = null) }
+    }
+
+    suspend fun photoPreview(claimId: Long, fileId: Long): ByteArray {
+        val generation = photoCacheGeneration
+        if (_state.value.card?.id == claimId) {
+            photoCache.remove(fileId)?.let {
+                photoCache[fileId] = it
+                return it
+            }
+        }
+        val bytes = attachment(claimId, fileId)
+        currentCoroutineContext().ensureActive()
+        if (generation == photoCacheGeneration && _state.value.card?.id == claimId && bytes.size <= PhotoCacheBytes) {
+            photoCache[fileId] = bytes
+            while (photoCache.size > MaxCachedPhotos || photoCache.values.sumOf { it.size } > PhotoCacheBytes) {
+                photoCache.remove(photoCache.keys.first())
+            }
+        }
+        return bytes
+    }
+
+    private fun resetPhotoCache() {
+        photoCache.clear()
+        photoCacheGeneration++
     }
 
     suspend fun attachment(claimId: Long, fileId: Long): ByteArray = try {
@@ -118,6 +145,7 @@ internal class OperatorViewModel(
 
     private fun loadCard(card: OperatorCardState) {
         cardJob?.cancel()
+        resetPhotoCache()
         _state.update { it.copy(card = card) }
         cardJob = viewModelScope.launch {
             val result = load { api.claim(card.id) }
@@ -140,5 +168,7 @@ internal class OperatorViewModel(
 
     private companion object {
         const val PageSize = 5
+        const val PhotoCacheBytes = 16 * 1024 * 1024
+        const val MaxCachedPhotos = 4
     }
 }

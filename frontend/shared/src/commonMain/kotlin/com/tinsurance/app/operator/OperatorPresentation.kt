@@ -14,12 +14,14 @@ import ru.tinsurance.api.DecisionAction
 import ru.tinsurance.api.DecisionKind
 import ru.tinsurance.api.DecisionSource
 import ru.tinsurance.api.FileStatus
+import ru.tinsurance.api.MatchType
 import ru.tinsurance.api.ParticipantDto
 import ru.tinsurance.api.RejectionReason
 import ru.tinsurance.api.operator.ClaimCard
 import ru.tinsurance.api.operator.DecisionDto
 import ru.tinsurance.api.operator.DirectionDto
 import ru.tinsurance.api.operator.QueueItem
+import ru.tinsurance.api.operator.SimilarFileDto
 
 internal val ClaimStatus.operatorTitle: String
     get() = when (this) {
@@ -70,6 +72,12 @@ internal fun ClaimCard.toOperatorClaim(directions: List<DirectionDto>) = Operato
 )
 
 internal val ClaimFileDto.isPhoto: Boolean get() = mimeType.startsWith("image/")
+
+internal val SimilarFileDto.matchTitle: String
+    get() = when (match) {
+        MatchType.EXACT -> "Дубликат"
+        MatchType.SIMILAR -> "Похожий файл"
+    }
 
 internal val ClaimCard.circumstances: String?
     get() = (details["circumstances"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }

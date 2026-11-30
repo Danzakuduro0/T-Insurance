@@ -24,7 +24,7 @@ fun OperatorCaseScreen(
     onRequest: (() -> Unit)?,
     onComplete: (() -> Unit)?,
     onTake: (() -> Unit)?,
-    onDownload: () -> Unit,
+    onDownload: (Int) -> Unit,
     card: ClaimCard? = null,
     onQueue: (() -> Unit)? = null,
 ) {
@@ -149,6 +149,15 @@ fun OperatorCaseScreen(
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Label(item.file.fileLabel)
                                     Caption(item.file.statusLabel)
+                                    item.foundInOtherClaim?.let { Caption(it.matchTitle, color = InsuranceColors.Amber) }
+                                }
+                                if (!item.file.isPhoto && item.file.canRead) {
+                                    OperatorIconButton(
+                                        Res.drawable.operator_download_muted,
+                                        "Скачать ${item.file.fileLabel}",
+                                        { onDownload(index) },
+                                        18.dp,
+                                    )
                                 }
                             }
                         }
@@ -160,14 +169,14 @@ fun OperatorCaseScreen(
                             image = if (index == 2) Res.drawable.operator_photo_dark else Res.drawable.operator_photo_preview)
                     }
                     InsuranceCard(Modifier.weight(344f), background = InsuranceColors.Field, border = null, padding = 12.dp,
-                        onClick = onDownload) {
+                        onClick = { onDownload(4) }) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             InsuranceIcon(Res.drawable.operator_file, 22.dp)
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Label("Извещение.pdf")
                                 Caption("PDF · 3 страницы")
                             }
-                            OperatorIconButton(Res.drawable.operator_download_muted, "Скачать извещение", onDownload, 18.dp)
+                            OperatorIconButton(Res.drawable.operator_download_muted, "Скачать извещение", { onDownload(4) }, 18.dp)
                         }
                     }
                 }

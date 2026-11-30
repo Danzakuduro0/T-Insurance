@@ -29,7 +29,8 @@ import com.tinsurance.app.PlatformBackHandler
 import com.tinsurance.app.data.ApiException
 import com.tinsurance.app.data.OperatorReadApi
 import com.tinsurance.app.data.QueueAssignment
-import com.tinsurance.app.rememberPdfDownload
+import com.tinsurance.app.rememberFileDownload
+import com.tinsurance.app.rememberPdfPreview
 import com.tinsurance.app.ui.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -63,7 +64,7 @@ fun OperatorApp(initialScreen: OperatorScreen = OperatorScreen.Queue, onClient: 
     val claim = state.claim(number)
     val scope = rememberCoroutineScope()
     val inspection = LocalInspectionMode.current
-    val download: (String, ByteArray) -> Unit = if (inspection) ({ _, _ -> }) else rememberPdfDownload { info = it }
+    val download: (String, String, ByteArray) -> Unit = if (inspection) ({ _, _, _ -> }) else rememberFileDownload { info = it }
 
     fun open(next: OperatorScreen) {
         overlay = null
@@ -87,8 +88,9 @@ fun OperatorApp(initialScreen: OperatorScreen = OperatorScreen.Queue, onClient: 
         scope.launch {
             try {
                 val resource = if (index == 4) "files/accident_notice.pdf" else "drawable/operator_photo_door.png"
-                val filename = if (index == 4) "Извещение_ДТП.pdf" else "${claim.number}_Фото_${index + 1}.png"
-                download(filename, Res.readBytes(resource))
+                val filename = if (index == 4) "Извещение_ДТП.pdf" else "${claim.number}_Фото_${index + 1}.jpg"
+                val mimeType = if (index == 4) "application/pdf" else "image/jpeg"
+                download(filename, mimeType, Res.readBytes(resource))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) { info = "Не удалось скачать файл. Попробуйте ещё раз." }
@@ -118,7 +120,7 @@ fun OperatorApp(initialScreen: OperatorScreen = OperatorScreen.Queue, onClient: 
                     onHistory = { open(OperatorScreen.History) },
                     onCorrect = { photo = 0; open(OperatorScreen.Materials); overlay = "correction" },
                     onRequest = { overlay = "request" }, onComplete = { completing = true },
-                    onTake = { take(number) }, onDownload = { saveFile(4) })
+                    onTake = { take(number) }, onDownload = ::saveFile)
                 OperatorScreen.Materials -> OperatorMaterialsScreen(claim, photo, state.correction(number, photo),
                     onSelect = { photo = it }, onCorrect = { overlay = "correction" },
                     onRequest = { overlay = "request" }, onDownload = ::saveFile)
@@ -189,7 +191,8 @@ internal fun OperatorApp(
     var dialog by remember { mutableStateOf<String?>(null) }
     var downloading by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val save = rememberPdfDownload { dialog = it }
+    val save = rememberFileDownload { dialog = it }
+    val previewPdf = rememberPdfPreview { dialog = it }
 
     fun download(card: ClaimCard, index: Int) {
         val file = card.files.getOrNull(index)?.file ?: return
@@ -197,7 +200,8 @@ internal fun OperatorApp(
         downloading = true
         scope.launch {
             try {
-                save(file.fileLabel.ifBlank { "file-${file.id}" }, model.attachment(card.id, file.id))
+                val name = file.fileLabel.ifBlank { "file-${file.id}" }
+                save(name, file.mimeType, model.attachment(card.id, file.id))
             } catch (error: ApiException) {
                 dialog = error.message ?: "Не удалось скачать файл"
             } finally {
@@ -255,7 +259,10 @@ internal fun OperatorApp(
                     OperatorScreen.Materials -> OperatorMaterialsScreen(
                         claim, fileIndex, correction = null, onSelect = { fileIndex = it },
                         onCorrect = null, onRequest = null, onDownload = { download(card, it) },
-                        card = card, loadPhoto = { model.attachment(card.id, it) }, onBack = { screen = OperatorScreen.Case },
+                        card = card, loadPhoto = { model.photoPreview(card.id, it) }, onBack = { screen = OperatorScreen.Case },
+                        onOpenPdf = previewPdf?.let { open ->
+                            { fileId -> open { model.attachment(card.id, fileId) } }
+                        },
                     )
                     OperatorScreen.History -> OperatorHistoryScreen(
                         claim, remember(card, directions) { card.operatorHistory(directions) },
@@ -265,7 +272,7 @@ internal fun OperatorApp(
                     else -> OperatorCaseScreen(
                         claim, onMaterials = { fileIndex = it; screen = OperatorScreen.Materials },
                         onHistory = { screen = OperatorScreen.History }, onCorrect = null, onRequest = null,
-                        onComplete = null, onTake = null, onDownload = {},
+                        onComplete = null, onTake = null, onDownload = { download(card, it) },
                         card = card, onQueue = model::closeCard,
                     )
                 }

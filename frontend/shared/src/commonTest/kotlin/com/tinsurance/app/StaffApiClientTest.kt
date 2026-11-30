@@ -8,11 +8,11 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.HttpRequestData
+import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.OutgoingContent
-import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import ru.tinsurance.api.AuthResponse
@@ -26,7 +26,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class StaffApiClientTest {
     private val store = MemoryStore()
@@ -110,7 +109,7 @@ class StaffApiClientTest {
     }
 
     @Test
-    fun unauthorizedRefreshClearsStaffSessionOnly() = runTest {
+    fun unauthorizedRefreshShowsCleanLoginAndClearsStaffSessionOnly() = runTest {
         store.set(StaffToken, "expired")
         var refreshRequests = 0
         val client = api {
@@ -118,8 +117,7 @@ class StaffApiClientTest {
             HttpStatusCode.Unauthorized to """{"error":"UNAUTHORIZED","message":"Сессия истекла"}"""
         }
         try {
-            val error = assertFailsWith<ApiException> { client.restore() }
-            assertTrue(error.unauthorized)
+            assertNull(client.restore())
             assertEquals(1, refreshRequests)
             assertFalse(client.hasStoredSession)
             assertEquals("mobile-refresh", mobileSession.refreshToken)
@@ -193,12 +191,29 @@ class StaffApiClientTest {
         }
     }
 
-    private fun api(handler: (HttpRequestData) -> Pair<HttpStatusCode, String>) =
+    @Test
+    fun rateLimitedLoginShowsSecondsFromResponseHeader() = runTest {
+        val client = api(retryAfter = 42) {
+            HttpStatusCode.TooManyRequests to """{"error":"TOO_MANY_ATTEMPTS","message":"Попробуйте позже"}"""
+        }
+        try {
+            val error = assertFailsWith<ApiException> { client.login("operator@tstrah.test", "bad") }
+            assertEquals(429, error.status)
+            assertEquals("Слишком много попыток. Повторите через 42 с.", error.message)
+        } finally {
+            client.close()
+        }
+    }
+
+    private fun api(retryAfter: Int? = null, handler: (HttpRequestData) -> Pair<HttpStatusCode, String>) =
         StaffApiClient(store, "http://test") { config ->
             HttpClient(
                 MockEngine { request ->
                     val (status, body) = handler(request)
-                    respond(body, status, headersOf(HttpHeaders.ContentType, "application/json"))
+                    respond(body, status, Headers.build {
+                        append(HttpHeaders.ContentType, "application/json")
+                        retryAfter?.let { append(HttpHeaders.RetryAfter, it.toString()) }
+                    })
                 },
                 config,
             )

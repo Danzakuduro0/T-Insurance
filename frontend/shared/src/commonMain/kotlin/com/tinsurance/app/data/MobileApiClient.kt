@@ -68,6 +68,7 @@ class MobileApiClient(
         install(ContentNegotiation) { json(json) }
         install(Auth) {
             bearer {
+                nonCancellableRefresh = true
                 loadTokens { tokens }
                 refreshTokens {
                     val refreshToken = oldTokens?.refreshToken ?: return@refreshTokens null
