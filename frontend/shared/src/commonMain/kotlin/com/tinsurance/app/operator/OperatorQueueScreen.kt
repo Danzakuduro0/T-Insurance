@@ -49,20 +49,21 @@ internal fun OperatorQueueScreen(
     val lastPage = ((filtered.size - 1).coerceAtLeast(0) / 5)
     val currentPage = page.coerceAtMost(lastPage)
     val visible = if (server == null) filtered.drop(currentPage * 5).take(5) else filtered
-    val next = claims.firstOrNull { it.operator == null && !it.completed }
+    val taking = server?.action == OperatorLoad.Loading
 
     OperatorBody {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.weight(690f)) { PageTitle(if (mine) "Мои обращения" else "Очередь обращений") }
             Box(Modifier.weight(216f)) {
-                if (onTake != null) {
-                    InsuranceButton("Взять следующее", { next?.let { onTake(it.number) } }, enabled = next != null)
-                } else {
-                    InsuranceButton("Обновить", onRetry, secondary = true)
+                if (server == null && onTake != null) {
+                    val next = claims.firstOrNull { it.operator == null && !it.completed }?.number
+                    InsuranceButton("Взять следующее", { next?.let(onTake) }, enabled = next != null)
                 }
             }
-            Spacer(Modifier.weight(254f))
+            if (server != null) {
+                Box(Modifier.weight(254f)) { InsuranceButton("Обновить", onRetry, secondary = true, enabled = !taking) }
+            } else Spacer(Modifier.weight(254f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             val counts = if (server == null) listOf(
@@ -124,7 +125,7 @@ internal fun OperatorQueueScreen(
                 }
             }
             visible.forEachIndexed { index, claim ->
-                QueueClaimRow(claim, onOpen, onTake, fromServer = server != null)
+                QueueClaimRow(claim, onOpen, onTake?.takeUnless { taking }, fromServer = server != null)
                 if (index != visible.lastIndex) OperatorRule()
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,

@@ -46,10 +46,12 @@ fun OperatorMaterialsScreen(
     loadPhoto: (suspend (Long) -> ByteArray)? = null,
     onBack: (() -> Unit)? = null,
     onOpenPdf: ((Long) -> Unit)? = null,
+    actionPending: Boolean = false,
 ) {
     val item = card?.files?.getOrNull(selected)
     val file = item?.file
     val photo = if (card == null) selected < 4 else file?.isPhoto == true
+    val canChange = !actionPending && (card != null || claim.editable)
     var zoom by rememberSaveable(selected, claim.number) { mutableStateOf(100) }
     OperatorBody {
         val subtitle = if (card == null) {
@@ -183,8 +185,8 @@ fun OperatorMaterialsScreen(
                             }
                         }
                     }
-                    if (onCorrect != null) InsuranceButton("Проверить результат", onCorrect, enabled = claim.editable)
-                    if (onRequest != null) InsuranceButton("Запросить другое фото", onRequest, secondary = true, enabled = claim.editable)
+                    if (onCorrect != null) InsuranceButton("Проверить результат", onCorrect, enabled = canChange)
+                    if (onRequest != null) InsuranceButton("Запросить другое фото", onRequest, secondary = true, enabled = canChange)
                     if (card == null && !claim.editable) {
                         Caption(if (claim.colleague) "Только просмотр · ${claim.operator}" else "Возьмите обращение в работу для изменения")
                     }

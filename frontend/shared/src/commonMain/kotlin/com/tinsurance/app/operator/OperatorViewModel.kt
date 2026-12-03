@@ -4,7 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tinsurance.app.data.ApiException
 import com.tinsurance.app.data.OperatorQueueFilters
-import com.tinsurance.app.data.OperatorReadApi
+import com.tinsurance.app.data.OperatorClaimCommand
+import com.tinsurance.app.data.OperatorWorkApi
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -17,6 +19,7 @@ import ru.tinsurance.api.Page
 import ru.tinsurance.api.operator.ClaimCard
 import ru.tinsurance.api.operator.DirectionDto
 import ru.tinsurance.api.operator.QueueItem
+import ru.tinsurance.api.operator.ReviewResultRequest
 
 internal sealed interface OperatorLoad<out T> {
     data object Loading : OperatorLoad<Nothing>
@@ -36,11 +39,12 @@ internal data class OperatorViewState(
     val directions: OperatorLoad<List<DirectionDto>> = OperatorLoad.Loading,
     val card: OperatorCardState? = null,
     val offset: Long = 0,
+    val action: OperatorLoad<Unit>? = null,
 )
 
 internal class OperatorViewModel(
-    private val api: OperatorReadApi,
-    private val onSessionExpired: (String?) -> Unit,
+    private val api: OperatorWorkApi,
+    private val onSessionExpired: suspend (String?) -> Unit,
 ) : ViewModel() {
     private val _state = MutableStateFlow(OperatorViewState())
     val state = _state.asStateFlow()
@@ -48,7 +52,7 @@ internal class OperatorViewModel(
     private var directionsJob: Job? = null
     private var cardJob: Job? = null
     private val photoCache = linkedMapOf<Long, ByteArray>()
-    private var photoCacheGeneration = 0L
+    private var selectionGeneration = 0L
 
     init {
         loadQueue(0)
@@ -90,8 +94,81 @@ internal class OperatorViewModel(
         _state.update { it.copy(card = null) }
     }
 
+    fun clearActionFeedback() {
+        _state.update { if (it.action == OperatorLoad.Loading) it else it.copy(action = null) }
+    }
+
+    fun perform(claimId: Long, command: OperatorClaimCommand) = perform(claimId, listOf(command))
+
+    fun perform(claimId: Long, commands: List<OperatorClaimCommand>) {
+        if (commands.isEmpty()) return
+        performAction(claimId, openFromQueue = commands.first() == OperatorClaimCommand.Take) { publish ->
+            for (command in commands) publish(api.execute(claimId, command))
+        }
+    }
+
+    fun complete(claimId: Long, result: ReviewResultRequest) {
+        val selected = (_state.value.card?.result as? OperatorLoad.Ready)?.value ?: return
+        if (selected.id != claimId) return
+        val normalized = ReviewResultRequest(result.summary.trim(), result.clientComment.trim())
+        performAction(claimId) { publish ->
+            val current = selected.currentReviewDecision()
+            val decision = if (current?.reviewResult() == normalized) current else {
+                val saved = api.execute(claimId, OperatorClaimCommand.SaveReviewResult(normalized))
+                publish(saved)
+                saved.currentReviewDecision()
+            } ?: throw ApiException(HttpStatusCode.Conflict.value, "Не удалось подтвердить сохранение итога")
+            publish(api.execute(claimId, OperatorClaimCommand.Complete(decision.id)))
+        }
+    }
+
+    private fun performAction(
+        claimId: Long,
+        openFromQueue: Boolean = false,
+        work: suspend ((ClaimCard) -> Unit) -> Unit,
+    ) {
+        if (_state.value.action == OperatorLoad.Loading) return
+        val generation = selectionGeneration
+        _state.update { it.copy(action = OperatorLoad.Loading) }
+
+        viewModelScope.launch {
+            try {
+                work { updated ->
+                    coroutineContext.ensureActive()
+                    if (_state.value.card?.id == claimId || (openFromQueue && selectionGeneration == generation)) {
+                        cardJob?.cancel()
+                        showUpdatedCard(updated)
+                    }
+                }
+                _state.update { it.copy(action = OperatorLoad.Ready(Unit)) }
+                refreshQueue()
+            } catch (error: ApiException) {
+                handleAuthError(error)
+                if (error.unauthorized) return@launch
+                reconcileCard(claimId)
+                refreshQueue()
+                _state.update { it.copy(action = OperatorLoad.Failed(error.message ?: "Не удалось выполнить действие")) }
+            }
+        }
+    }
+
+    private suspend fun reconcileCard(claimId: Long) {
+        if (_state.value.card?.id != claimId) return
+        val generation = selectionGeneration
+        val latest = load { api.claim(claimId) }
+        currentCoroutineContext().ensureActive()
+        if (latest is OperatorLoad.Ready && selectionGeneration == generation) {
+            cardJob?.cancel()
+            showUpdatedCard(latest.value)
+        }
+    }
+
+    private fun showUpdatedCard(card: ClaimCard) {
+        _state.update { it.copy(card = OperatorCardState(card.id, card.claimNumber, OperatorLoad.Ready(card))) }
+    }
+
     suspend fun photoPreview(claimId: Long, fileId: Long): ByteArray {
-        val generation = photoCacheGeneration
+        val generation = selectionGeneration
         if (_state.value.card?.id == claimId) {
             photoCache.remove(fileId)?.let {
                 photoCache[fileId] = it
@@ -100,7 +177,7 @@ internal class OperatorViewModel(
         }
         val bytes = attachment(claimId, fileId)
         currentCoroutineContext().ensureActive()
-        if (generation == photoCacheGeneration && _state.value.card?.id == claimId && bytes.size <= PhotoCacheBytes) {
+        if (generation == selectionGeneration && _state.value.card?.id == claimId && bytes.size <= PhotoCacheBytes) {
             photoCache[fileId] = bytes
             while (photoCache.size > MaxCachedPhotos || photoCache.values.sumOf { it.size } > PhotoCacheBytes) {
                 photoCache.remove(photoCache.keys.first())
@@ -111,7 +188,7 @@ internal class OperatorViewModel(
 
     private fun resetPhotoCache() {
         photoCache.clear()
-        photoCacheGeneration++
+        selectionGeneration++
     }
 
     suspend fun attachment(claimId: Long, fileId: Long): ByteArray = try {

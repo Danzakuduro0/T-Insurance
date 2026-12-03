@@ -27,7 +27,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tinsurance.app.PlatformBackHandler
 import com.tinsurance.app.data.ApiException
-import com.tinsurance.app.data.OperatorReadApi
+import com.tinsurance.app.data.OperatorClaimCommand
+import com.tinsurance.app.data.OperatorWorkApi
 import com.tinsurance.app.data.QueueAssignment
 import com.tinsurance.app.rememberFileDownload
 import com.tinsurance.app.rememberPdfPreview
@@ -172,10 +173,10 @@ fun OperatorApp(initialScreen: OperatorScreen = OperatorScreen.Queue, onClient: 
 
 @Composable
 internal fun OperatorApp(
-    api: OperatorReadApi,
+    api: OperatorWorkApi,
     operator: UserDto,
     onClient: () -> Unit,
-    onSessionExpired: (String?) -> Unit,
+    onSessionExpired: suspend (String?) -> Unit,
 ) {
     val owner = remember(operator.id) {
         object : ViewModelStoreOwner {
@@ -188,7 +189,28 @@ internal fun OperatorApp(
     val selection = state.card
     var screen by remember(selection?.id) { mutableStateOf(OperatorScreen.Case) }
     var fileIndex by remember(selection?.id) { mutableStateOf(0) }
+    var workDialog by remember(selection?.id) { mutableStateOf<OperatorWorkDialog?>(null) }
     var dialog by remember { mutableStateOf<String?>(null) }
+    val submitting = state.action == OperatorLoad.Loading
+
+    LaunchedEffect(state.action) {
+        when (val action = state.action) {
+            is OperatorLoad.Ready -> {
+                workDialog = null
+                model.clearActionFeedback()
+            }
+            is OperatorLoad.Failed -> if (workDialog == null) {
+                dialog = action.message
+                model.clearActionFeedback()
+            }
+            else -> Unit
+        }
+    }
+
+    fun showDialog(type: OperatorWorkDialog) {
+        model.clearActionFeedback()
+        workDialog = type
+    }
     var downloading by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val save = rememberFileDownload { dialog = it }
@@ -234,7 +256,11 @@ internal fun OperatorApp(
                     search = state.filters.search,
                     mine = state.filters.assignment == QueueAssignment.MINE,
                     onOpen = { number -> items.firstOrNull { it.claimNumber == number }?.let(model::openClaim) },
-                    onTake = null,
+                    onTake = { number ->
+                        items.firstOrNull { it.claimNumber == number && it.canTake }?.let {
+                            model.perform(it.id, OperatorClaimCommand.Take)
+                        }
+                    },
                     server = state,
                     onFilterChange = model::filter,
                     onPrevious = model::previousPage,
@@ -255,10 +281,15 @@ internal fun OperatorApp(
                 val card = result.value
                 val directions = (state.directions as? OperatorLoad.Ready)?.value.orEmpty()
                 val claim = card.toOperatorClaim(directions)
+                val access = card.workAccess(operator.id)
+                val selectedFile = card.files.getOrNull(fileIndex)?.file
                 when (screen) {
                     OperatorScreen.Materials -> OperatorMaterialsScreen(
                         claim, fileIndex, correction = null, onSelect = { fileIndex = it },
-                        onCorrect = null, onRequest = null, onDownload = { download(card, it) },
+                        onCorrect = { showDialog(OperatorWorkDialog.DECISION) }.takeIf { access.canEdit },
+                        onRequest = { showDialog(OperatorWorkDialog.REPLACE_PHOTO) }
+                            .takeIf { access.inReview && selectedFile?.canRequestReplacement == true },
+                        onDownload = { download(card, it) }, actionPending = submitting,
                         card = card, loadPhoto = { model.photoPreview(card.id, it) }, onBack = { screen = OperatorScreen.Case },
                         onOpenPdf = previewPdf?.let { open ->
                             { fileId -> open { model.attachment(card.id, fileId) } }
@@ -271,9 +302,23 @@ internal fun OperatorApp(
                     )
                     else -> OperatorCaseScreen(
                         claim, onMaterials = { fileIndex = it; screen = OperatorScreen.Materials },
-                        onHistory = { screen = OperatorScreen.History }, onCorrect = null, onRequest = null,
-                        onComplete = null, onTake = null, onDownload = { download(card, it) },
+                        onHistory = { screen = OperatorScreen.History },
+                        onCorrect = { showDialog(OperatorWorkDialog.DECISION) }.takeIf { access.canEdit },
+                        onRequest = { showDialog(OperatorWorkDialog.MATERIALS) }.takeIf { access.inReview },
+                        onComplete = { showDialog(OperatorWorkDialog.COMPLETE) }.takeIf { access.inReview },
+                        onTake = { model.perform(card.id, OperatorClaimCommand.Take) }.takeIf { access.canTake },
+                        onStart = { model.perform(card.id, OperatorClaimCommand.StartReview) }.takeIf { access.canStart },
+                        onRelease = { showDialog(OperatorWorkDialog.RELEASE) }.takeIf { access.canEdit },
+                        onCancel = { showDialog(OperatorWorkDialog.CANCEL) }.takeIf { access.canCancel },
+                        onDownload = { download(card, it) }, actionPending = submitting,
                         card = card, onQueue = model::closeCard,
+                    )
+                }
+                workDialog?.let { type ->
+                    OperatorActionDialog(type, card, claim, access, directions, fileIndex, state.action,
+                        onDismiss = { workDialog = null; model.clearActionFeedback() },
+                        onCommands = { commands -> model.perform(card.id, commands) },
+                        onComplete = { model.complete(card.id, it) },
                     )
                 }
             }
