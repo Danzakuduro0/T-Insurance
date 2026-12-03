@@ -324,19 +324,20 @@ fun InsuranceCheckbox(
     text: String,
     checked: Boolean,
     onChange: (Boolean) -> Unit,
-) = InsuranceCheckbox(text, checked, Res.drawable.check_black, onChange)
+) = InsuranceCheckbox(text, checked, Res.drawable.check_black, onChange = onChange)
 
 @Composable
 fun InsuranceCheckbox(
     text: String,
     checked: Boolean,
     checkIcon: DrawableResource,
+    enabled: Boolean = true,
     onChange: (Boolean) -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = MinTouchTarget)
-            .toggleable(checked, role = Role.Checkbox, onValueChange = onChange),
+            .toggleable(checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

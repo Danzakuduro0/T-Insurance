@@ -34,20 +34,34 @@ object UploadRules {
             ?: throw NotFoundException("Файл не найден")
     }
 
-    /** Заменить можно отклонённый файл; принятый — только в черновике или если его замену запросили. */
-    fun checkReplaceable(claimId: Long, fileId: Long, documentType: String) {
+    fun replacementTarget(claimId: Long, fileId: Long, documentType: String, status: ClaimStatus): Long {
         val file = FileRepository.find(claimId, fileId) ?: throw ValidationException("Заменяемый файл не найден")
         if (file[ClaimFiles.documentType] != documentType) throw ValidationException("Замена должна быть того же типа документа")
-        when (file[ClaimFiles.status]) {
-            FileStatus.REJECTED -> Unit
+        return when (file[ClaimFiles.status]) {
+            FileStatus.REJECTED -> fileId
             FileStatus.ACCEPTED -> {
-                val draft = ClaimRepository.status(claimId) == ClaimStatus.DRAFT
-                if (!draft && !InfoRequestRepository.isFileRequested(claimId, fileId)) {
+                if (status != ClaimStatus.DRAFT && !InfoRequestRepository.isFileRequested(claimId, fileId)) {
                     throw ConflictException("Принятый файл после отправки можно заменить только по запросу")
                 }
+                fileId
             }
+            FileStatus.REPLACED -> rejectedReplacement(claimId, file, status)
+                ?: throw ConflictException("Этот файл уже заменён")
             else -> throw ConflictException("Этот файл уже заменён")
         }
+    }
+
+    private fun rejectedReplacement(claimId: Long, original: ResultRow, status: ClaimStatus): Long? {
+        if (status != ClaimStatus.NEEDS_INFO || !InfoRequestRepository.isFileRequested(claimId, original[ClaimFiles.id])) return null
+        val seen = mutableSetOf(original[ClaimFiles.id])
+        var next = original[ClaimFiles.replacedByFileId]
+        while (next != null && seen.add(next)) {
+            val file = FileRepository.find(claimId, next) ?: return null
+            if (file[ClaimFiles.documentType] != original[ClaimFiles.documentType]) return null
+            if (file[ClaimFiles.status] == FileStatus.REJECTED) return next
+            next = file[ClaimFiles.replacedByFileId]
+        }
+        return null
     }
 
     /** Имя файла от клиента — только для показа: без пути, управляющих символов, до 200 знаков. */

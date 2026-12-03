@@ -19,7 +19,8 @@ internal fun ApiDocument.operatorOperations() {
     operation("post", OperatorApi.CLAIM_DECISION_OVERRIDE, "Исправить DAMAGE, ROUTING или PRIORITY с причиной; история сохраняется", schema<ClaimCard>(), schema<OverrideDecisionRequest>())
     operation("post", OperatorApi.CLAIM_REQUEST_MATERIALS, "Запросить материалы из IN_REVIEW; ровно documentType или fieldName в каждом item", schema<ClaimCard>(), schema<RequestMaterialsRequest>())
     operation("put", OperatorApi.CLAIM_REVIEW_RESULT, "Сохранить итог рассмотрения своего обращения", schema<ClaimCard>(), schema<ReviewResultRequest>())
-    operation("post", OperatorApi.CLAIM_COMPLETE, "Завершить после итога текущего рассмотрения", schema<ClaimCard>())
+    operation("post", OperatorApi.CLAIM_COMPLETE, "Завершить после итога текущего рассмотрения", schema<ClaimCard>(), query = listOf(
+        parameter("reviewResultId", "integer", "ID актуального итога REVIEW_RESULT. Если итог изменился, сервер вернёт 409")))
     operation("post", OperatorApi.CLAIM_CANCEL, "Отменить с внутренней причиной и комментарием клиенту", schema<ClaimCard>(), schema<CancelClaimRequest>())
     operation("get", OperatorApi.DASHBOARD, "Нагрузка и показатели (только ADMIN); секунды, доли 0–1, все время", schema<DashboardDto>())
     operation("get", OperatorApi.QUEUE, "Очередь обращений", schema<Page<QueueItem>>(), query = listOf(

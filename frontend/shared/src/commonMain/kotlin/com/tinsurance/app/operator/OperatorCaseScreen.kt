@@ -27,21 +27,26 @@ fun OperatorCaseScreen(
     onDownload: (Int) -> Unit,
     card: ClaimCard? = null,
     onQueue: (() -> Unit)? = null,
+    onStart: (() -> Unit)? = null,
+    onRelease: (() -> Unit)? = null,
+    onCancel: (() -> Unit)? = null,
+    actionPending: Boolean = false,
 ) {
+    val canChange = !actionPending && (card != null || claim.editable)
     OperatorBody {
         val eventType = if (card == null) "ДТП" else card.eventTypeName ?: "Обращение"
         val title = if (claim.car == "—") eventType else "$eventType · ${claim.car.substringBefore(" 2019")}"
         OperatorHeading(title, "№ ${claim.number} · ${claim.status} · ${claim.priority} приоритет") {
             if (onQueue != null) TextButton(onClick = onQueue) { Text("К очереди") }
             if (onRequest != null) Box(Modifier.width(216.dp)) {
-                InsuranceButton("Запросить материалы", onRequest, secondary = true, enabled = claim.editable)
+                InsuranceButton("Запросить материалы", onRequest, secondary = true, enabled = canChange)
             }
             if (onComplete != null) Box(Modifier.width(230.dp)) {
-                InsuranceButton("Завершить обработку", onComplete, enabled = claim.editable)
+                InsuranceButton("Завершить обработку", onComplete, enabled = canChange)
             }
         }
         if (card?.isOverdue == true) OperatorNotice("Срок рассмотрения истёк", warning = true)
-        if (!claim.editable && onTake != null) {
+        if (card == null && !claim.editable && onTake != null) {
             when {
                 claim.colleague -> OperatorNotice("Обращение ведёт ${claim.operator}. Доступен только просмотр.")
                 claim.completed -> OperatorNotice("Обработка завершена. Материалы и история доступны для просмотра.")
@@ -50,6 +55,17 @@ fun OperatorCaseScreen(
                     Spacer(Modifier.width(12.dp))
                     Box(Modifier.width(180.dp)) { InsuranceButton("Взять в работу", onTake) }
                 }
+            }
+        }
+        if (card != null) {
+            if (onTake != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.weight(1f)) { OperatorNotice("Чтобы изменить обращение, возьмите его в работу.") }
+                    Box(Modifier.width(180.dp)) { InsuranceButton("Взять в работу", onTake, enabled = canChange) }
+                }
+            }
+            if (onStart != null) {
+                Box(Modifier.width(240.dp)) { InsuranceButton("Начать рассмотрение", onStart, enabled = canChange) }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -134,7 +150,9 @@ fun OperatorCaseScreen(
                 OperatorValue("Направление", claim.direction)
                 OperatorValue("Приоритет", claim.priority)
                 OperatorValue("Исполнитель", claim.operator ?: "Не назначен")
-                if (claim.editable && onCorrect != null) TextLink("Изменить с причиной", onCorrect, Res.drawable.operator_edit)
+                if (canChange && onCorrect != null) TextLink("Изменить с причиной", onCorrect, Res.drawable.operator_edit)
+                if (onRelease != null) TextButton(onClick = onRelease, enabled = canChange) { Text("Вернуть в очередь") }
+                if (onCancel != null) TextButton(onClick = onCancel, enabled = canChange) { Text("Закрыть без обработки") }
             }
         }
         InsuranceCard(padding = 12.dp, spacing = 8.dp) {

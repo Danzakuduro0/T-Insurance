@@ -5,25 +5,24 @@ import io.ktor.client.HttpClientConfig
 import io.ktor.client.call.body
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.ResponseException
-import io.ktor.client.plugins.auth.Auth
-import io.ktor.client.plugins.auth.authProvider
-import io.ktor.client.plugins.auth.providers.BearerAuthProvider
-import io.ktor.client.plugins.auth.providers.BearerTokens
-import io.ktor.client.plugins.auth.providers.bearer
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
-import io.ktor.http.Url
-import io.ktor.http.encodedPath
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.minus
@@ -48,63 +47,59 @@ internal class StaffApiClient(
     private val store: KeyValueStore,
     baseUrl: String = defaultApiBaseUrl,
     engine: (HttpClientConfig<*>.() -> Unit) -> HttpClient = { HttpClient(it) },
-) : OperatorReadApi {
+) : OperatorWorkApi {
     private val baseUrl = baseUrl.trimEnd('/')
-    private val basePath = Url(baseUrl).encodedPath.trimEnd('/')
-    private var tokens: BearerTokens? = null
+    private val sessionLock = Mutex()
+    private var currentSession = StaffSession()
 
     private val http: HttpClient = engine {
         expectSuccess = true
         followRedirects = false
         install(HttpTimeout) { requestTimeoutMillis = 10_000 }
         install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
-        install(Auth) {
-            reAuthorizeOnResponse { response ->
-                response.status == HttpStatusCode.Unauthorized &&
-                    isProtected(response.call.request.url.encodedPath)
-            }
-            bearer {
-                nonCancellableRefresh = true
-                loadTokens { tokens }
-                sendWithoutRequest { isProtected(it.url.encodedPath) }
-                refreshTokens {
-                    val token = oldTokens?.refreshToken ?: return@refreshTokens null
-                    refresh(client, token) { markAsRefreshTokenRequest() }
-                    tokens
-                }
-            }
-        }
     }
 
     val hasStoredSession get() = store.get(RefreshTokenKey) != null
 
-    suspend fun login(email: String, password: String): UserDto = request("Неверный email или пароль.") {
-        val session = http.post(baseUrl + OperatorApi.LOGIN) {
-            contentType(ContentType.Application.Json)
-            setBody(OperatorLoginRequest(email.trim(), password))
-        }.body<AuthResponse>()
-        remember(session).also { clearCachedTokens() }
-    }
-
-    suspend fun restore(): UserDto? = store.get(RefreshTokenKey)?.let { token ->
-        try {
-            refresh(http, token)
-        } catch (error: ApiException) {
-            if (!error.sessionRejected) throw error
-            null
-        }.also { clearCachedTokens() }
-    }
-
-    suspend fun logout() {
-        try {
-            if (tokens != null) request { http.post(baseUrl + OperatorApi.LOGOUT) }
-        } finally {
-            clearSession()
+    suspend fun login(email: String, password: String): UserDto {
+        val session = sessionLock.withLock { replaceSession() }
+        return request("Неверный email или пароль.") {
+            val response = http.post(baseUrl + OperatorApi.LOGIN) {
+                jsonBody(OperatorLoginRequest(email.trim(), password))
+            }.body<AuthResponse>()
+            remember(session, response)
         }
     }
 
-    override suspend fun queue(filters: OperatorQueueFilters, limit: Int, offset: Long): Page<QueueItem> = request {
+    suspend fun restore(): UserDto? {
+        val (session, token) = sessionLock.withLock {
+            val stored = store.get(RefreshTokenKey) ?: return null
+            replaceSession(clearStored = false) to stored
+        }
+        return try {
+            refresh(session, token)
+        } catch (error: ApiException) {
+            if (!error.sessionRejected) throw error
+            null
+        }
+    }
+
+    suspend fun logout() {
+        val session = sessionLock.withLock { currentSession }
+        try {
+            if (sessionLock.withLock { session.auth != null }) {
+                authorized(session) { token -> http.post(baseUrl + OperatorApi.LOGOUT) { bearerAuth(token) } }
+            }
+        } finally {
+            withContext(NonCancellable) {
+                sessionLock.withLock { if (currentSession === session) replaceSession() }
+            }
+        }
+    }
+
+    override suspend fun queue(filters: OperatorQueueFilters, limit: Int, offset: Long): Page<QueueItem> = authorized { token ->
         http.get(baseUrl + OperatorApi.QUEUE) {
+            bearerAuth(token)
             parameter("search", filters.search.trim().takeIf { it.isNotEmpty() })
             parameter("status", filters.status?.name)
             parameter("direction", filters.direction)
@@ -119,32 +114,98 @@ internal class StaffApiClient(
         }.body()
     }
 
-    override suspend fun directions(): List<DirectionDto> = request {
-        http.get(baseUrl + OperatorApi.DIRECTIONS).body()
+    override suspend fun directions(): List<DirectionDto> = authorized { token ->
+        http.get(baseUrl + OperatorApi.DIRECTIONS) { bearerAuth(token) }.body()
     }
 
-    override suspend fun claim(id: Long): ClaimCard = request {
-        http.get(baseUrl + OperatorApi.CLAIM.path("id" to id)).body()
+    override suspend fun claim(id: Long): ClaimCard = authorized { token ->
+        http.get(baseUrl + OperatorApi.CLAIM.path("id" to id)) { bearerAuth(token) }.body()
     }
 
-    override suspend fun attachment(claimId: Long, fileId: Long): ByteArray = request {
-        http.get(baseUrl + OperatorApi.CLAIM_FILE_CONTENT.path("id" to claimId, "fileId" to fileId)).body()
+    override suspend fun attachment(claimId: Long, fileId: Long): ByteArray = authorized { token ->
+        http.get(baseUrl + OperatorApi.CLAIM_FILE_CONTENT.path("id" to claimId, "fileId" to fileId)) { bearerAuth(token) }.body()
     }
 
-    fun clearSession() {
-        forget()
-        clearCachedTokens()
+    override suspend fun execute(claimId: Long, command: OperatorClaimCommand): ClaimCard = authorized { token ->
+        fun actionUrl(route: String) = baseUrl + route.path("id" to claimId)
+        when (command) {
+            OperatorClaimCommand.Take -> http.post(actionUrl(OperatorApi.CLAIM_TAKE)) { bearerAuth(token) }
+            OperatorClaimCommand.StartReview -> http.post(actionUrl(OperatorApi.CLAIM_START_REVIEW)) { bearerAuth(token) }
+            is OperatorClaimCommand.Complete -> http.post(actionUrl(OperatorApi.CLAIM_COMPLETE)) {
+                bearerAuth(token)
+                parameter("reviewResultId", command.reviewResultId)
+            }
+            is OperatorClaimCommand.Release -> http.post(actionUrl(OperatorApi.CLAIM_RELEASE)) {
+                bearerAuth(token)
+                jsonBody(command.request)
+            }
+            is OperatorClaimCommand.RequestMaterials -> http.post(actionUrl(OperatorApi.CLAIM_REQUEST_MATERIALS)) {
+                bearerAuth(token)
+                jsonBody(command.request)
+            }
+            is OperatorClaimCommand.SaveReviewResult -> http.put(actionUrl(OperatorApi.CLAIM_REVIEW_RESULT)) {
+                bearerAuth(token)
+                jsonBody(command.request)
+            }
+            is OperatorClaimCommand.Cancel -> http.post(actionUrl(OperatorApi.CLAIM_CANCEL)) {
+                bearerAuth(token)
+                jsonBody(command.request)
+            }
+            is OperatorClaimCommand.Confirm -> http.post(actionUrl(OperatorApi.CLAIM_DECISION_CONFIRM)) {
+                bearerAuth(token)
+                jsonBody(command.request)
+            }
+            is OperatorClaimCommand.Override -> http.post(actionUrl(OperatorApi.CLAIM_DECISION_OVERRIDE)) {
+                bearerAuth(token)
+                jsonBody(command.request)
+            }
+        }.body()
+    }
+
+    private inline fun <reified T : Any> HttpRequestBuilder.jsonBody(payload: T) {
+        contentType(ContentType.Application.Json)
+        setBody(payload)
+    }
+
+    suspend fun clearSession() {
+        sessionLock.withLock { replaceSession() }
     }
 
     fun close() = http.close()
 
-    private fun clearCachedTokens() {
-        http.authProvider<BearerAuthProvider>()?.clearToken()
+    private suspend fun <T> authorized(block: suspend (String) -> T): T =
+        authorized(sessionLock.withLock { currentSession }, block)
+
+    private suspend fun <T> authorized(session: StaffSession, block: suspend (String) -> T): T {
+        val sent = authFor(session)
+        return try {
+            val response = try {
+                request { block(sent.accessToken) }
+            } catch (error: ApiException) {
+                if (!error.unauthorized) throw error
+                renew(session, sent)
+                request { block(authFor(session).accessToken) }
+            }
+            sessionLock.withLock { requireCurrent(session) }
+            response
+        } catch (error: ApiException) {
+            sessionLock.withLock { requireCurrent(session) }
+            throw error
+        }
     }
 
-    private fun isProtected(encodedPath: String): Boolean {
-        val path = encodedPath.removePrefix(basePath)
-        return path.startsWith(OperatorApi.BASE + "/") && path != OperatorApi.LOGIN && path != OperatorApi.REFRESH
+    private suspend fun renew(session: StaffSession, sent: AuthResponse) {
+        session.refreshLock.withLock {
+            val latest = authFor(session)
+            if (latest === sent) {
+                withContext(NonCancellable) { refresh(session, latest.refreshToken) }
+            }
+        }
+    }
+
+    private suspend fun authFor(session: StaffSession): AuthResponse = sessionLock.withLock {
+        requireCurrent(session)
+        session.auth ?: throw ApiException(HttpStatusCode.Unauthorized.value, "Сессия истекла. Войдите снова.")
     }
 
     private fun HttpRequestBuilder.period(days: Int) {
@@ -156,40 +217,47 @@ internal class StaffApiClient(
         parameter("tz", if (zone.id == "SYSTEM") zone.offsetAt(now).toString() else zone.id)
     }
 
-    private suspend fun refresh(
-        client: HttpClient,
-        refreshToken: String,
-        configure: HttpRequestBuilder.() -> Unit = {},
-    ): UserDto = try {
-        request {
-            val session = client.post(baseUrl + OperatorApi.REFRESH) {
-                configure()
-                contentType(ContentType.Application.Json)
-                setBody(RefreshRequest(refreshToken))
-            }.body<AuthResponse>()
-            remember(session)
+    private suspend fun refresh(session: StaffSession, refreshToken: String): UserDto = try {
+        val response = request {
+            http.post(baseUrl + OperatorApi.REFRESH) { jsonBody(RefreshRequest(refreshToken)) }.body<AuthResponse>()
         }
+        remember(session, response)
     } catch (error: ApiException) {
-        if (error.sessionRejected) forget()
+        sessionLock.withLock {
+            requireCurrent(session)
+            if (error.sessionRejected) {
+                session.auth = null
+                store.set(RefreshTokenKey, null)
+            }
+        }
         throw error
     }
 
     private val ApiException.sessionRejected: Boolean
         get() = unauthorized || status == HttpStatusCode.Forbidden.value
 
-    private fun remember(session: AuthResponse): UserDto {
-        if (session.user.role != Role.OPERATOR && session.user.role != Role.ADMIN) {
-            forget()
+    private suspend fun remember(session: StaffSession, response: AuthResponse): UserDto = sessionLock.withLock {
+        requireCurrent(session)
+        if (response.user.role != Role.OPERATOR && response.user.role != Role.ADMIN) {
             throw ApiException(HttpStatusCode.Forbidden.value, "Вход доступен только сотрудникам.")
         }
-        store.set(RefreshTokenKey, session.refreshToken)
-        tokens = BearerTokens(session.accessToken, session.refreshToken)
-        return session.user
+        store.set(RefreshTokenKey, response.refreshToken)
+        session.auth = response
+        response.user
     }
 
-    private fun forget() {
-        tokens = null
-        store.set(RefreshTokenKey, null)
+    private fun replaceSession(clearStored: Boolean = true): StaffSession = StaffSession().also {
+        currentSession = it
+        if (clearStored) store.set(RefreshTokenKey, null)
+    }
+
+    private fun requireCurrent(session: StaffSession) {
+        if (currentSession !== session) throw CancellationException("Staff session changed")
+    }
+
+    private class StaffSession {
+        var auth: AuthResponse? = null
+        val refreshLock = Mutex()
     }
 
     private suspend fun <T> request(

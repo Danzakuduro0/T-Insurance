@@ -2,6 +2,7 @@ package com.tinsurance.app
 
 import com.tinsurance.app.data.ApiException
 import com.tinsurance.app.data.MemoryStore
+import com.tinsurance.app.data.OperatorClaimCommand
 import com.tinsurance.app.data.SessionStorage
 import com.tinsurance.app.data.StaffApiClient
 import io.ktor.client.HttpClient
@@ -13,6 +14,10 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.OutgoingContent
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import ru.tinsurance.api.AuthResponse
@@ -21,10 +26,12 @@ import ru.tinsurance.api.OperatorLoginRequest
 import ru.tinsurance.api.RefreshRequest
 import ru.tinsurance.api.Role
 import ru.tinsurance.api.UserDto
+import ru.tinsurance.api.path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 
 class StaffApiClientTest {
@@ -173,6 +180,77 @@ class StaffApiClientTest {
     }
 
     @Test
+    fun lateRefreshSuccessCannotReplaceNewLoginOrRetryOldWrite() = runTest {
+        assertOldRefreshIsDiscarded(HttpStatusCode.OK, session(Role.OPERATOR, "old-a2", "old-r2"))
+    }
+
+    @Test
+    fun lateRefreshRejectionCannotClearNewLogin() = runTest {
+        assertOldRefreshIsDiscarded(HttpStatusCode.Unauthorized, """{"error":"UNAUTHORIZED"}""")
+    }
+
+    private suspend fun TestScope.assertOldRefreshIsDiscarded(status: HttpStatusCode, body: String) {
+        val refreshStarted = CompletableDeferred<Unit>()
+        val finishRefresh = CompletableDeferred<Unit>()
+        val writeTokens = mutableListOf<String?>()
+        val newRequestTokens = mutableListOf<String?>()
+        val refreshTokens = mutableListOf<RefreshRequest>()
+        val client = api { request ->
+            val authorization = request.headers[HttpHeaders.Authorization]
+            when (request.url.encodedPath) {
+                OperatorApi.LOGIN -> {
+                    val login = Json.decodeFromString<OperatorLoginRequest>(request.jsonBody())
+                    HttpStatusCode.OK to if (login.email == "new@tstrah.test") {
+                        session(Role.ADMIN, "new-a1", "new-r1")
+                    } else {
+                        session(Role.OPERATOR)
+                    }
+                }
+                OperatorApi.CLAIM_TAKE.path("id" to 42) -> {
+                    writeTokens += authorization
+                    if (writeTokens.size == 1) HttpStatusCode.Unauthorized to """{"error":"UNAUTHORIZED"}"""
+                    else HttpStatusCode.OK to Json.encodeToString(operatorClaimCard(42))
+                }
+                OperatorApi.REFRESH -> {
+                    refreshTokens += Json.decodeFromString<RefreshRequest>(request.jsonBody())
+                    refreshStarted.complete(Unit)
+                    finishRefresh.await()
+                    status to body
+                }
+                OperatorApi.LOGOUT -> HttpStatusCode.NoContent to ""
+                OperatorApi.DIRECTIONS -> {
+                    newRequestTokens += authorization
+                    HttpStatusCode.OK to "[]"
+                }
+                else -> error("Unexpected route ${request.url.encodedPath}")
+            }
+        }
+        try {
+            client.login("old@tstrah.test", "password")
+            val oldWrite = async {
+                runCatching { client.execute(42, OperatorClaimCommand.Take) }.exceptionOrNull()
+            }
+            refreshStarted.await()
+            client.logout()
+            assertFalse(client.hasStoredSession)
+            assertEquals(Role.ADMIN, client.login("new@tstrah.test", "password").role)
+
+            finishRefresh.complete(Unit)
+            val oldFailure = oldWrite.await()
+            client.directions()
+
+            assertEquals("new-r1", store.get(StaffToken))
+            assertEquals(listOf<String?>("Bearer new-a1"), newRequestTokens)
+            assertEquals(listOf<String?>("Bearer a1"), writeTokens)
+            assertEquals(listOf(RefreshRequest("staff-r1")), refreshTokens)
+            assertIs<CancellationException>(oldFailure)
+        } finally {
+            finishRefresh.complete(Unit)
+            client.close()
+        }
+    }
+
+    @Test
     fun logoutClearsLocalStaffSessionWhenServerIsUnavailable() = runTest {
         val client = api { request ->
             when (request.url.encodedPath) {
@@ -205,7 +283,7 @@ class StaffApiClientTest {
         }
     }
 
-    private fun api(retryAfter: Int? = null, handler: (HttpRequestData) -> Pair<HttpStatusCode, String>) =
+    private fun api(retryAfter: Int? = null, handler: suspend (HttpRequestData) -> Pair<HttpStatusCode, String>) =
         StaffApiClient(store, "http://test") { config ->
             HttpClient(
                 MockEngine { request ->

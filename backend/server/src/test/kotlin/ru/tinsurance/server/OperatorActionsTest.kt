@@ -62,12 +62,25 @@ class OperatorActionsTest {
     }
 
     @Test
-    fun specificReplacementCannotBeSatisfiedByUnrelatedPhoto() = flow { id, files, operator, _ ->
-        val request = materials(RequestedMaterial(documentType = "DAMAGE_PHOTO", fileId = files.first().id, comment = "Замените этот снимок"))
+    fun exactReplacementCanBeRetriedAfterAnalysisRejectsTheNewPhoto() = flow { id, files, operator, ml ->
+        val originalId = files.first().id
+        val request = materials(RequestedMaterial(documentType = "DAMAGE_PHOTO", fileId = originalId, comment = "Замените этот снимок"))
         assertEquals(HttpStatusCode.OK, action(operator.accessToken, id, "request-materials", request).status)
         upload(id, noise(Random.nextInt()))
         assertEquals(HttpStatusCode.Conflict, send(id).status)
-        upload(id, noise(Random.nextInt()), replaces = files.first().id)
+
+        val first = upload(id, noise(Random.nextInt()), replaces = originalId)
+        ml.respond = {
+            if (it["document_id"]!!.jsonPrimitive.content == first.id.toString()) 422 to FakeMl.badQuality("BLURRY")
+            else 200 to FakeMl.ok("DENT", 0.9)
+        }
+        assertEquals(HttpStatusCode.OK, send(id).status)
+        runWorker()
+        assertEquals("NEEDS_INFO", status(id))
+        assertEquals("REJECTED", query("select status from claim_files where id = ${first.id}"))
+
+        val retry = upload(id, noise(Random.nextInt()), replaces = originalId)
+        assertEquals(retry.id.toString(), query("select replaced_by_file_id from claim_files where id = ${first.id}"))
         assertEquals(HttpStatusCode.OK, send(id).status)
         runWorker()
         assertEquals("QUEUED", status(id))
@@ -114,6 +127,29 @@ class OperatorActionsTest {
         val timeline = http.get("/api/mobile/claims/$id/timeline") { bearerAuth(token) }.body<String>()
         assertFalse(timeline.contains(internal))
         assertTrue(timeline.contains(publicText))
+    }
+
+    @Test
+    fun completionRejectsAnOldResultAndRetryingTheSameSaveHasNoExtraHistory() = flow { id, _, operator, _ ->
+        val first = ReviewResultRequest("Первый итог", "Первый комментарий")
+        val second = ReviewResultRequest("Новый итог", "Актуальный комментарий")
+        val auth = operator.accessToken
+        suspend fun record(result: ReviewResultRequest): Long {
+            val response = action(auth, id, "review-result", result, put = true)
+            assertEquals(HttpStatusCode.OK, response.status)
+            return response.body<ClaimCard>().decisions.single { it.isCurrent && it.kind == DecisionKind.REVIEW_RESULT }.id
+        }
+
+        val originalId = record(first)
+        assertEquals(originalId, record(first))
+        val currentId = record(second)
+        assertNotEquals(originalId, currentId)
+        assertEquals(HttpStatusCode.Conflict, action(auth, id, "complete?reviewResultId=$originalId").status)
+        assertEquals("IN_REVIEW", status(id))
+        assertEquals(HttpStatusCode.OK, action(auth, id, "complete?reviewResultId=$currentId").status)
+        val timeline = http.get("/api/mobile/claims/$id/timeline") { bearerAuth(token) }.body<String>()
+        assertFalse(timeline.contains(first.clientComment))
+        assertTrue(timeline.contains(second.clientComment))
     }
 
     @Test

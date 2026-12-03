@@ -1111,6 +1111,11 @@ paths:
           type: integer
           format: int64
           minimum: 1
+      - name: reviewResultId
+        in: query
+        description: ID актуального итога REVIEW_RESULT. Если итог изменился, сервер вернёт 409
+        schema:
+          type: integer
       responses:
         '200':
           description: Результат операции
