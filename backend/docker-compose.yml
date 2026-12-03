@@ -66,7 +66,7 @@ services:
 
   ml:
     profiles: ["app"]
-    build: ./ml-service
+    build: ../ml-service
     restart: unless-stopped
     volumes:
       - files:/data/files:ro
