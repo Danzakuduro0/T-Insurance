@@ -13,6 +13,8 @@ import ru.tinsurance.api.FileStatus
 import ru.tinsurance.api.operator.ClaimCard
 import ru.tinsurance.api.operator.ConfirmDecisionRequest
 import ru.tinsurance.api.operator.DirectionDto
+import ru.tinsurance.api.operator.MaterialRequestChoice
+import ru.tinsurance.api.operator.MaterialRequestOptions
 import ru.tinsurance.api.operator.DecisionDto
 import ru.tinsurance.api.operator.OverrideDecisionRequest
 import ru.tinsurance.api.operator.QueueItem
@@ -69,33 +71,39 @@ internal class OperatorDecisionOptions(card: ClaimCard, directions: List<Directi
 internal val ClaimFileDto.canRequestReplacement: Boolean
     get() = isPhoto && (status == FileStatus.ACCEPTED || status == FileStatus.REJECTED)
 
-internal data class OperatorMaterialOptions(
-    val photoLabel: String,
-    val photo: RequestedMaterial,
-    val notice: RequestedMaterial?,
-) {
-    fun request(value: MaterialRequest): RequestMaterialsRequest = RequestMaterialsRequest(
-        value.message.trim(),
-        listOfNotNull(photo.takeIf { value.photo }, notice.takeIf { value.notice }),
-    )
-}
+internal data class OperatorMaterialChoice(val key: String, val title: String, val item: RequestedMaterial)
 
-internal fun ClaimCard.materialOptions(file: ClaimFileDto?): OperatorMaterialOptions {
+internal fun ClaimCard.materialChoices(file: ClaimFileDto? = null): List<OperatorMaterialChoice> {
     if (file != null) {
-        return OperatorMaterialOptions(
-            "Заменить ${file.fileLabel}",
+        return listOf(OperatorMaterialChoice(
+            "file:${file.id}", "Заменить ${file.fileLabel}",
             RequestedMaterial(documentType = file.documentType, fileId = file.id, comment = "Загрузите новый снимок взамен этого."),
-            null,
-        )
+        ))
     }
 
-    return OperatorMaterialOptions(
-        "Новое фото повреждения",
-        RequestedMaterial(documentType = "DAMAGE_PHOTO", comment = "Приложите новое фото повреждения."),
-        RequestedMaterial(documentType = "ACCIDENT_NOTICE", comment = "Приложите все страницы извещения.")
-            .takeIf { eventType == "CAR_ACCIDENT" },
-    )
+    val options = materialRequestOptions ?: legacyMaterialOptions()
+    val documents = options.documentTypes.sortedBy { it.code != "DAMAGE_PHOTO" }.map { choice ->
+        val comment = when (choice.code) {
+            "DAMAGE_PHOTO" -> "Приложите новое фото повреждения."
+            "ACCIDENT_NOTICE" -> "Приложите все страницы извещения."
+            else -> "Приложите документ «${choice.title}»."
+        }
+        OperatorMaterialChoice("document:${choice.code}", choice.title, RequestedMaterial(documentType = choice.code, comment = comment))
+    }
+    val fields = options.fields.map { choice ->
+        OperatorMaterialChoice("field:${choice.code}", choice.title,
+            RequestedMaterial(fieldName = choice.code, comment = "Уточните поле «${choice.title}»."))
+    }
+    return documents + fields
 }
+
+private fun ClaimCard.legacyMaterialOptions() = MaterialRequestOptions(
+    documentTypes = listOfNotNull(
+        MaterialRequestChoice("DAMAGE_PHOTO", "Новое фото повреждения"),
+        MaterialRequestChoice("ACCIDENT_NOTICE", "Извещение о ДТП").takeIf { eventType == "CAR_ACCIDENT" },
+    ),
+    fields = emptyList(),
+)
 
 internal fun ClaimCard.currentReviewDecision(): DecisionDto? = decisions.firstOrNull {
     it.kind == DecisionKind.REVIEW_RESULT && it.isCurrent &&

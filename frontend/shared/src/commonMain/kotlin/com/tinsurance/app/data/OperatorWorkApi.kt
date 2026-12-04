@@ -1,5 +1,7 @@
 package com.tinsurance.app.data
 
+import ru.tinsurance.api.OperatorAvailability
+import ru.tinsurance.api.UserDto
 import ru.tinsurance.api.operator.CancelClaimRequest
 import ru.tinsurance.api.operator.ClaimCard
 import ru.tinsurance.api.operator.ConfirmDecisionRequest
@@ -9,6 +11,7 @@ import ru.tinsurance.api.operator.RequestMaterialsRequest
 import ru.tinsurance.api.operator.ReviewResultRequest
 
 internal interface OperatorWorkApi : OperatorReadApi {
+    suspend fun setAvailability(availability: OperatorAvailability): UserDto
     suspend fun execute(claimId: Long, command: OperatorClaimCommand): ClaimCard
 }
 

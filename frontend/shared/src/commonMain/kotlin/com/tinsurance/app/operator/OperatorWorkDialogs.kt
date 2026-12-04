@@ -52,11 +52,11 @@ internal fun OperatorActionDialog(
         OperatorWorkDialog.MATERIALS, OperatorWorkDialog.REPLACE_PHOTO -> {
             val replacePhoto = type == OperatorWorkDialog.REPLACE_PHOTO
             val file = if (replacePhoto) card.files.getOrNull(photo)?.file else null
-            val options = card.materialOptions(file)
-            OperatorRequestDialog(
-                claim, dismiss,
-                onSend = { onCommands(listOf(OperatorClaimCommand.RequestMaterials(options.request(it)))) },
-                live = options, submitting = submitting, error = error,
+            val choices = if (replacePhoto && file == null) emptyList() else card.materialChoices(file)
+            LiveOperatorRequestDialog(
+                claimId = card.id, replacementId = file?.id, choices = choices, onDismiss = dismiss,
+                onSend = { onCommands(listOf(OperatorClaimCommand.RequestMaterials(it))) },
+                submitting = submitting, error = error,
                 allowed = access.inReview && (!replacePhoto || file?.canRequestReplacement == true),
             )
         }
