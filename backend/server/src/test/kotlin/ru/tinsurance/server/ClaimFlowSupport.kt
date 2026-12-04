@@ -31,8 +31,10 @@ internal class FakeMl : AutoCloseable {
     /** ответ на запрос: HTTP-код и тело; по умолчанию — фото годно, вмятина с уверенностью 90% */
     @Volatile var respond: (JsonObject) -> Pair<Int, String> = { 200 to ok("DENT", 0.9) }
     val requests = CopyOnWriteArrayList<JsonObject>()
+    val upgrades = CopyOnWriteArrayList<String>()
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/analyze") { exchange ->
+            exchange.requestHeaders.getFirst("Upgrade")?.let(upgrades::add)
             val request = Json.parseToJsonElement(exchange.requestBody.readBytes().decodeToString()).jsonObject
             requests += request
             val (code, body) = respond(request)

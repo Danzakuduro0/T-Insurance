@@ -51,6 +51,7 @@ class AnalysisTest {
 
             // запрос к ML — в формате раздела 6.2, без данных клиента
             val request = ml.requests.first { it["document_id"]!!.jsonPrimitive.content == files[0].id.toString() }
+            assertTrue(ml.upgrades.isEmpty(), "ML received Upgrade: ${ml.upgrades}")
             assertEquals(claim.id.toString(), request["claim_id"]!!.jsonPrimitive.content)
             assertTrue(request["storage_key"]!!.jsonPrimitive.content.startsWith("claims/${claim.id}/"))
 
