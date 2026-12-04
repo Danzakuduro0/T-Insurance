@@ -21,7 +21,12 @@ class HttpImageAnalyzer(
     private val modelVersion: String,
 ) : ImageAnalyzer {
     private val endpoint = URI(baseUrl.trimEnd('/') + "/analyze")
-    private val client = HttpClient.newBuilder().connectTimeout(timeout).build()
+    private val client = HttpClient.newBuilder()
+        .connectTimeout(timeout)
+        .apply {
+            if (endpoint.scheme.equals("http", ignoreCase = true)) version(HttpClient.Version.HTTP_1_1)
+        }
+        .build()
 
     override suspend fun analyze(request: AnalysisRequest): AnalysisResult {
         val body = buildJsonObject {

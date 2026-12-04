@@ -7,6 +7,7 @@ import ru.tinsurance.api.OperatorApi
 import ru.tinsurance.api.operator.*
 import ru.tinsurance.server.auth.actor
 import ru.tinsurance.server.auth.user
+import ru.tinsurance.server.common.ValidationException
 import ru.tinsurance.server.common.longParam
 
 fun Route.operatorActionRoutes(actions: OperatorActionsService) {
@@ -17,7 +18,10 @@ fun Route.operatorActionRoutes(actions: OperatorActionsService) {
         call.respond(actions.reviewResult(call.user.actor, call.longParam("id"), call.receive<ReviewResultRequest>()))
     }
     post(OperatorApi.CLAIM_COMPLETE) {
-        call.respond(actions.complete(call.user.actor, call.longParam("id")))
+        val reviewResultId = call.request.queryParameters["reviewResultId"]?.let {
+            it.toLongOrNull()?.takeIf { id -> id > 0 } ?: throw ValidationException("reviewResultId: ожидается id итога")
+        }
+        call.respond(actions.complete(call.user.actor, call.longParam("id"), reviewResultId))
     }
     post(OperatorApi.CLAIM_CANCEL) {
         call.respond(actions.cancel(call.user.actor, call.longParam("id"), call.receive<CancelClaimRequest>()))

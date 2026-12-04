@@ -49,6 +49,7 @@ fun Application.configureHttp(corsAllowedHosts: List<String>, mode: AppMode, lim
         corsAllowedHosts.forEach { allowHost(it, schemes = listOf("http", "https")) }
         allowHeader(HttpHeaders.Authorization)
         allowHeader(HttpHeaders.ContentType)
+        exposeHeader(HttpHeaders.RetryAfter)
         allowMethod(HttpMethod.Put)
         allowMethod(HttpMethod.Patch)
         allowMethod(HttpMethod.Delete)

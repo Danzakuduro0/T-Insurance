@@ -75,9 +75,10 @@ internal fun OperatorValue(label: String, value: String, modifier: Modifier = Mo
 }
 
 @Composable
-internal fun OperatorAvatar() {
+internal fun OperatorAvatar(name: String = OperatorName) {
     Box(Modifier.size(32.dp).background(InsuranceColors.Field, CircleShape), contentAlignment = Alignment.Center) {
-        Caption("ЕВ", color = InsuranceColors.Ink)
+        val initials = name.trim().split(Regex("\\s+")).take(2).mapNotNull { it.firstOrNull()?.uppercase() }
+        Caption(initials.joinToString(""), color = InsuranceColors.Ink)
     }
 }
 
@@ -142,6 +143,7 @@ internal fun OperatorSelect(
     allowAll: Boolean = true,
     label: String? = null,
     height: Dp = 44.dp,
+    enabled: Boolean = true,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -151,14 +153,14 @@ internal fun OperatorSelect(
                 Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(12.dp))
                     .background(InsuranceColors.Field)
                     .border(1.dp, InsuranceColors.Line, RoundedCornerShape(12.dp))
-                    .clickable(role = Role.Button, onClickLabel = label ?: placeholder) { expanded = true }
+                    .clickable(enabled = enabled, role = Role.Button, onClickLabel = label ?: placeholder) { expanded = true }
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 Text(value.ifEmpty { placeholder }, style = MaterialTheme.typography.bodyMedium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenu(expanded && enabled, onDismissRequest = { expanded = false }) {
                 if (allowAll) DropdownMenuItem(
                     text = { Text("Все · $placeholder") }, onClick = { onSelect(""); expanded = false },
                 )

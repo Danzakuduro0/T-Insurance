@@ -11,7 +11,10 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlin.test.*
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import kotlinx.datetime.TimeZone
 
 class MobileApiClientTest {
@@ -21,7 +24,7 @@ class MobileApiClientTest {
         """{"accessToken":"a1","accessTokenExpiresIn":900,"refreshToken":"r1",
            "user":{"id":1,"role":"CLIENT","fullName":"Анна Смирнова","phone":"+79000000002","email":null}}"""
 
-    private fun client(handler: (path: String, auth: String?) -> Pair<HttpStatusCode, String>) =
+    private fun client(handler: suspend (path: String, auth: String?) -> Pair<HttpStatusCode, String>) =
         MobileApiClient("http://test") { config ->
             HttpClient(
                 MockEngine { request ->
@@ -73,6 +76,41 @@ class MobileApiClientTest {
         }
         api.login("+79000000002", "pw")
         assertTrue(api.claims().isEmpty())
+    }
+
+    @Test
+    fun cancellingReadDoesNotDiscardRotatedMobileToken() = runTest {
+        val refreshStarted = CompletableDeferred<Unit>()
+        val releaseRefresh = CompletableDeferred<Unit>()
+        var refreshRequests = 0
+        val nextSession = authJson.replace("a1", "a2").replace("r1", "r2")
+        val api = client { path, auth ->
+            when (path) {
+                "/api/mobile/auth/login" -> HttpStatusCode.OK to authJson
+                "/api/mobile/auth/refresh" -> {
+                    refreshRequests++
+                    if (refreshRequests == 1) {
+                        refreshStarted.complete(Unit)
+                        releaseRefresh.await()
+                        HttpStatusCode.OK to nextSession
+                    } else HttpStatusCode.Unauthorized to "{}"
+                }
+                "/api/mobile/claims" ->
+                    if (auth == "Bearer a2") HttpStatusCode.OK to "[]"
+                    else HttpStatusCode.Unauthorized to "{}"
+                else -> error("Unexpected request")
+            }
+        }
+        api.login("+79000000002", "pw")
+        val obsolete = launch { api.claims() }
+        refreshStarted.await()
+        obsolete.cancel()
+        yield()
+        releaseRefresh.complete(Unit)
+        obsolete.join()
+
+        assertTrue(api.claims().isEmpty())
+        assertEquals(1, refreshRequests)
     }
 
     @Test

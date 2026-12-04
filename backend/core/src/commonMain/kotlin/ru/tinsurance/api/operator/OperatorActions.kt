@@ -15,6 +15,15 @@ data class RequestedMaterial(
 )
 
 @Serializable
+data class MaterialRequestChoice(val code: String, val title: String)
+
+@Serializable
+data class MaterialRequestOptions(
+    val documentTypes: List<MaterialRequestChoice>,
+    val fields: List<MaterialRequestChoice>,
+)
+
+@Serializable
 data class ReviewResultRequest(val summary: String, val clientComment: String)
 
 @Serializable
