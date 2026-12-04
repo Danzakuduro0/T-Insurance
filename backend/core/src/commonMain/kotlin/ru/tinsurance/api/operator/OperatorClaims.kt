@@ -138,4 +138,5 @@ data class ClaimCard(
     val history: List<StatusHistoryDto>,
     val comments: List<CommentDto>,
     val infoRequests: List<InfoRequestDto>,
+    val materialRequestOptions: MaterialRequestOptions? = null,
 )

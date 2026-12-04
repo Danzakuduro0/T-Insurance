@@ -5,6 +5,9 @@ import io.ktor.client.request.*
 import io.ktor.http.*
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import ru.tinsurance.api.*
 import ru.tinsurance.api.mobile.UpdateClaimRequest
@@ -84,6 +87,43 @@ class OperatorActionsTest {
         assertEquals(HttpStatusCode.OK, send(id).status)
         runWorker()
         assertEquals("QUEUED", status(id))
+    }
+
+    @Test
+    fun cardProvidesRequestOptionsFromTheServerCatalog() = flow { id, _, operator, _ ->
+        val fieldCode = "request_option_${System.nanoTime()}"
+        val flagCode = "${fieldCode}_flag"
+        sql("""
+            insert into event_type_fields (event_type, field_code, title, kind, value_type, required, sort_order) values
+            ('CAR_GLASS', '$fieldCode', 'Дополнительные сведения', 'DETAIL', 'STRING', false, 90),
+            ('CAR_GLASS', '$flagCode', 'Дополнительный признак', 'DETAIL', 'BOOLEAN', false, 91)
+        """.trimIndent())
+        try {
+            val card = http.get(OperatorApi.CLAIM.path("id" to id)) { bearerAuth(operator.accessToken) }.body<JsonObject>()
+            val options = assertNotNull(card["materialRequestOptions"]).jsonObject
+            fun choices(group: String) = options.getValue(group).jsonArray.associate { choice ->
+                choice.jsonObject.getValue("code").jsonPrimitive.content to choice.jsonObject.getValue("title").jsonPrimitive.content
+            }
+            val document = "POLICE_REPORT"
+            assertEquals(query("select name from document_types where code = '$document'"), choices("documentTypes")[document])
+            val fields = choices("fields")
+            assertEquals("Дополнительные сведения", fields[fieldCode])
+            assertEquals("Описание события", fields["description"])
+            assertFalse(flagCode in fields)
+
+            val response = action(operator.accessToken, id, "request-materials", materials(
+                RequestedMaterial(documentType = document, comment = "Приложите справку"),
+                RequestedMaterial(fieldName = fieldCode, comment = "Уточните сведения"),
+            ))
+            assertEquals(HttpStatusCode.OK, response.status)
+            val updated = response.body<ClaimCard>()
+            assertEquals(ClaimStatus.NEEDS_INFO, updated.status)
+            val items = updated.infoRequests.single { it.status == InfoRequestStatus.OPEN }.items
+            assertEquals(document, items.mapNotNull { it.documentType }.single())
+            assertEquals(fieldCode, items.mapNotNull { it.fieldName }.single())
+        } finally {
+            sql("delete from event_type_fields where event_type = 'CAR_GLASS' and field_code in ('$fieldCode', '$flagCode')")
+        }
     }
 
     @Test

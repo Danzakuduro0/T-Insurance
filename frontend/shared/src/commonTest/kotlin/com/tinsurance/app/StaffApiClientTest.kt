@@ -9,6 +9,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.HttpRequestData
+import io.ktor.http.ContentType
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
@@ -22,6 +23,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import ru.tinsurance.api.AuthResponse
 import ru.tinsurance.api.OperatorApi
+import ru.tinsurance.api.OperatorAvailability
 import ru.tinsurance.api.OperatorLoginRequest
 import ru.tinsurance.api.RefreshRequest
 import ru.tinsurance.api.Role
@@ -51,6 +53,41 @@ class StaffApiClientTest {
             assertEquals(Role.OPERATOR, client.login(" operator@tstrah.test ", "password").role)
             assertEquals("staff-r1", store.get(StaffToken))
             assertEquals("mobile-refresh", mobileSession.refreshToken)
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
+    fun setsAvailabilityWithAuthorizedPutAndRetriesAfterRefresh() = runTest {
+        val tokens = mutableListOf<String?>()
+        val updated = UserDto(42, Role.OPERATOR, "Тестовый сотрудник", null, "staff@tstrah.test", OperatorAvailability.BREAK)
+        val client = api { request ->
+            when (request.url.encodedPath) {
+                OperatorApi.LOGIN -> HttpStatusCode.OK to session(Role.OPERATOR)
+                OperatorApi.REFRESH -> HttpStatusCode.OK to session(Role.OPERATOR, "a2", "staff-r2")
+                "/api/operator/me/availability" -> {
+                    assertEquals(HttpMethod.Put, request.method)
+                    assertEquals(ContentType.Application.Json, request.body.contentType?.withoutParameters())
+                    assertEquals(
+                        Json.parseToJsonElement("""{"availability":"BREAK"}"""),
+                        Json.parseToJsonElement(request.jsonBody()),
+                    )
+                    val token = request.headers[HttpHeaders.Authorization]
+                    tokens += token
+                    if (token == "Bearer a1") {
+                        HttpStatusCode.Unauthorized to """{"error":"UNAUTHORIZED"}"""
+                    } else {
+                        HttpStatusCode.OK to Json.encodeToString(updated)
+                    }
+                }
+                else -> error("Unexpected route")
+            }
+        }
+        try {
+            client.login("operator@tstrah.test", "password")
+            assertEquals(updated, client.setAvailability(OperatorAvailability.BREAK))
+            assertEquals(listOf<String?>("Bearer a1", "Bearer a2"), tokens)
         } finally {
             client.close()
         }

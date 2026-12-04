@@ -33,12 +33,14 @@ import kotlinx.serialization.json.Json
 import ru.tinsurance.api.AuthResponse
 import ru.tinsurance.api.ErrorResponse
 import ru.tinsurance.api.OperatorApi
+import ru.tinsurance.api.OperatorAvailability
 import ru.tinsurance.api.OperatorLoginRequest
 import ru.tinsurance.api.Page
 import ru.tinsurance.api.RefreshRequest
 import ru.tinsurance.api.Role
 import ru.tinsurance.api.UserDto
 import ru.tinsurance.api.path
+import ru.tinsurance.api.operator.AvailabilityRequest
 import ru.tinsurance.api.operator.ClaimCard
 import ru.tinsurance.api.operator.DirectionDto
 import ru.tinsurance.api.operator.QueueItem
@@ -95,6 +97,13 @@ internal class StaffApiClient(
                 sessionLock.withLock { if (currentSession === session) replaceSession() }
             }
         }
+    }
+
+    override suspend fun setAvailability(availability: OperatorAvailability): UserDto = authorized { token ->
+        http.put(baseUrl + OperatorApi.ME_AVAILABILITY) {
+            bearerAuth(token)
+            jsonBody(AvailabilityRequest(availability))
+        }.body()
     }
 
     override suspend fun queue(filters: OperatorQueueFilters, limit: Int, offset: Long): Page<QueueItem> = authorized { token ->

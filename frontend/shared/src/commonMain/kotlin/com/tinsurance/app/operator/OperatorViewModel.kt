@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ru.tinsurance.api.ClaimStatus
+import ru.tinsurance.api.OperatorAvailability
 import ru.tinsurance.api.Page
 import ru.tinsurance.api.operator.ClaimCard
 import ru.tinsurance.api.operator.DirectionDto
@@ -40,13 +42,17 @@ internal data class OperatorViewState(
     val card: OperatorCardState? = null,
     val offset: Long = 0,
     val action: OperatorLoad<Unit>? = null,
+    val availability: OperatorAvailability? = null,
+    val savingAvailability: Boolean = false,
+    val availabilityError: String? = null,
 )
 
 internal class OperatorViewModel(
     private val api: OperatorWorkApi,
+    initialAvailability: OperatorAvailability? = null,
     private val onSessionExpired: suspend (String?) -> Unit,
 ) : ViewModel() {
-    private val _state = MutableStateFlow(OperatorViewState())
+    private val _state = MutableStateFlow(OperatorViewState(availability = initialAvailability))
     val state = _state.asStateFlow()
     private var queueJob: Job? = null
     private var directionsJob: Job? = null
@@ -69,6 +75,32 @@ internal class OperatorViewModel(
     fun refreshQueue() {
         loadQueue(_state.value.offset)
         if (_state.value.directions is OperatorLoad.Failed) loadDirections()
+    }
+
+    fun setAvailability(availability: OperatorAvailability) {
+        val current = _state.value
+        if (current.savingAvailability || current.availability == availability) return
+        _state.update { it.copy(savingAvailability = true, availabilityError = null) }
+
+        viewModelScope.launch {
+            try {
+                val user = api.setAvailability(availability)
+                ensureActive()
+                _state.update { it.copy(availability = user.availability) }
+                refreshQueue()
+                val openCard = (_state.value.card?.result as? OperatorLoad.Ready)?.value
+                if (user.availability == OperatorAvailability.ONLINE && openCard?.status == ClaimStatus.QUEUED) refreshCard()
+            } catch (error: ApiException) {
+                handleAuthError(error)
+                if (!error.unauthorized) {
+                    _state.update {
+                        it.copy(availabilityError = error.message ?: "Не удалось изменить статус смены")
+                    }
+                }
+            } finally {
+                _state.update { it.copy(savingAvailability = false) }
+            }
+        }
     }
 
     fun nextPage() {

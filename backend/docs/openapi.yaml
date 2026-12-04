@@ -2307,6 +2307,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/InfoRequestDto'
+        materialRequestOptions:
+          anyOf:
+          - $ref: '#/components/schemas/MaterialRequestOptions'
+          - type: 'null'
       required:
       - id
       - claimNumber
@@ -2665,6 +2669,30 @@ components:
       required:
       - kind
       - reason
+    MaterialRequestOptions:
+      type: object
+      properties:
+        documentTypes:
+          type: array
+          items:
+            $ref: '#/components/schemas/MaterialRequestChoice'
+        fields:
+          type: array
+          items:
+            $ref: '#/components/schemas/MaterialRequestChoice'
+      required:
+      - documentTypes
+      - fields
+    MaterialRequestChoice:
+      type: object
+      properties:
+        code:
+          type: string
+        title:
+          type: string
+      required:
+      - code
+      - title
     RequestMaterialsRequest:
       type: object
       properties:

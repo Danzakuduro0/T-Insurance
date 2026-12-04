@@ -22,7 +22,10 @@ import ru.tinsurance.api.ClaimStatus
 import ru.tinsurance.api.DecisionAction
 import ru.tinsurance.api.DecisionKind
 import ru.tinsurance.api.DecisionSource
+import ru.tinsurance.api.OperatorAvailability
 import ru.tinsurance.api.Page
+import ru.tinsurance.api.Role
+import ru.tinsurance.api.UserDto
 import ru.tinsurance.api.operator.ClaimCard
 import ru.tinsurance.api.operator.DecisionDto
 import ru.tinsurance.api.operator.DirectionDto
@@ -30,8 +33,10 @@ import ru.tinsurance.api.operator.QueueItem
 import ru.tinsurance.api.operator.ReviewResultRequest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class OperatorViewModelTest {
@@ -121,6 +126,85 @@ class OperatorViewModelTest {
             assertEquals(listOf<OperatorClaimCommand>(OperatorClaimCommand.Take), api.commands)
             assertEquals(ClaimStatus.ASSIGNED, model.currentCard().status)
             assertEquals(2, api.queueRequests)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun changingAvailabilityUsesServerStatusAndRefreshesTheQueue() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val response = CompletableDeferred<UserDto>()
+            val api = QueueApi().apply { availabilityUpdate = { response.await() } }
+            val model = OperatorViewModel(api, initialAvailability = OperatorAvailability.OFFLINE) {}
+            advanceUntilIdle()
+
+            model.setAvailability(OperatorAvailability.OFFLINE)
+            model.setAvailability(OperatorAvailability.ONLINE)
+            model.setAvailability(OperatorAvailability.ONLINE)
+            runCurrent()
+
+            assertEquals(OperatorAvailability.OFFLINE, model.state.value.availability)
+            assertTrue(model.state.value.savingAvailability)
+            assertEquals(1, api.queueRequests)
+
+            model.setAvailability(OperatorAvailability.BREAK)
+            response.complete(UserDto(9, Role.OPERATOR, "Мария Иванова", null, null, OperatorAvailability.BREAK))
+            advanceUntilIdle()
+
+            assertEquals(listOf(OperatorAvailability.ONLINE), api.availabilityRequests)
+            assertEquals(OperatorAvailability.BREAK, model.state.value.availability)
+            assertFalse(model.state.value.savingAvailability)
+            assertEquals(2, api.queueRequests)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun goingOnlineRefreshesTheOpenQueuedClaimAfterAutoAssignment() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val card = operatorClaimCard(42)
+            val api = QueueApi().apply {
+                cardLoaded.complete(Unit)
+                savedCard = card.copy(status = ClaimStatus.QUEUED)
+                availabilityUpdate = {
+                    savedCard = card.copy(status = ClaimStatus.ASSIGNED)
+                    UserDto(9, Role.OPERATOR, "Мария Иванова", null, null, OperatorAvailability.ONLINE)
+                }
+            }
+            val model = OperatorViewModel(api, initialAvailability = OperatorAvailability.OFFLINE) {}
+            model.openClaim(operatorQueueItem(42))
+            advanceUntilIdle()
+            assertEquals(ClaimStatus.QUEUED, model.currentCard().status)
+
+            model.setAvailability(OperatorAvailability.ONLINE)
+            advanceUntilIdle()
+
+            assertEquals(ClaimStatus.ASSIGNED, model.currentCard().status)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun failedAvailabilityChangeKeepsCurrentStatusAndShowsError() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val message = "Не удалось изменить смену"
+            val api = QueueApi().apply { availabilityUpdate = { throw ApiException(409, message) } }
+            val model = OperatorViewModel(api, initialAvailability = OperatorAvailability.ONLINE) {}
+            advanceUntilIdle()
+
+            model.setAvailability(OperatorAvailability.BREAK)
+            advanceUntilIdle()
+
+            assertEquals(OperatorAvailability.ONLINE, model.state.value.availability)
+            assertEquals(message, model.state.value.availabilityError)
+            assertFalse(model.state.value.savingAvailability)
+            assertEquals(1, api.queueRequests)
         } finally {
             Dispatchers.resetMain()
         }
@@ -231,9 +315,17 @@ class OperatorViewModelTest {
         val cardLoaded = CompletableDeferred<Unit>()
         val attachmentRequests = mutableListOf<Long>()
         val commands = mutableListOf<OperatorClaimCommand>()
+        val availabilityRequests = mutableListOf<OperatorAvailability>()
         var queueRequests = 0
         var savedCard: ClaimCard? = null
         var command: suspend (Long, OperatorClaimCommand) -> ClaimCard = { _, _ -> error("Unexpected command") }
+
+        var availabilityUpdate: suspend (OperatorAvailability) -> UserDto = { error("Unexpected availability update") }
+
+        override suspend fun setAvailability(availability: OperatorAvailability): UserDto {
+            availabilityRequests += availability
+            return availabilityUpdate(availability)
+        }
 
         override suspend fun queue(filters: OperatorQueueFilters, limit: Int, offset: Long): Page<QueueItem> {
             queueRequests++

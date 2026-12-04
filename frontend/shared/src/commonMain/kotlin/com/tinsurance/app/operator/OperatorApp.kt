@@ -10,6 +10,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -36,6 +37,7 @@ import com.tinsurance.app.ui.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.ExperimentalResourceApi
+import ru.tinsurance.api.OperatorAvailability
 import ru.tinsurance.api.UserDto
 import ru.tinsurance.api.operator.ClaimCard
 import tinsurance.shared.generated.resources.*
@@ -184,7 +186,9 @@ internal fun OperatorApp(
         }
     }
     DisposableEffect(owner) { onDispose(owner.viewModelStore::clear) }
-    val model = viewModel(viewModelStoreOwner = owner) { OperatorViewModel(api, onSessionExpired) }
+    val model = viewModel(viewModelStoreOwner = owner) {
+        OperatorViewModel(api, operator.availability, onSessionExpired)
+    }
     val state by model.state.collectAsStateWithLifecycle()
     val selection = state.card
     var screen by remember(selection?.id) { mutableStateOf(OperatorScreen.Case) }
@@ -333,11 +337,54 @@ internal fun OperatorApp(
                 if (profile) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Label(operator.fullName)
                     operator.email?.let { Caption(it) }
+                    OperatorAvailabilityOptions(
+                        availability = state.availability,
+                        saving = state.savingAvailability,
+                        error = state.availabilityError,
+                        onChange = model::setAvailability,
+                    )
                     TextLink("К клиентскому приложению", onClient)
                 } else Text(message)
             },
             confirmButton = { TextButton(onClick = { dialog = null }) { Text("Закрыть") } },
         )
+    }
+}
+
+@Composable
+private fun OperatorAvailabilityOptions(
+    availability: OperatorAvailability?,
+    saving: Boolean,
+    error: String?,
+    onChange: (OperatorAvailability) -> Unit,
+) {
+    Column {
+        Label("Статус смены")
+        if (availability == null) Caption("Текущий статус не указан")
+        Column(Modifier.selectableGroup()) {
+            for (option in OperatorAvailability.entries) {
+                val selected = option == availability
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
+                        selected = selected,
+                        enabled = !saving,
+                        role = Role.RadioButton,
+                        onClick = { onChange(option) },
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = selected, onClick = null, enabled = !saving)
+                    Text(when (option) {
+                        OperatorAvailability.ONLINE -> "На смене"
+                        OperatorAvailability.BREAK -> "Перерыв"
+                        OperatorAvailability.OFFLINE -> "Вне смены"
+                    })
+                }
+            }
+        }
+        if (saving) Caption("Сохраняем статус…")
+        error?.let { OperatorNotice(it, warning = true) }
     }
 }
 
