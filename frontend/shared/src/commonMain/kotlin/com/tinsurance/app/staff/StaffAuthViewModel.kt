@@ -2,6 +2,7 @@ package com.tinsurance.app.staff
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.tinsurance.app.data.AdminApi
 import com.tinsurance.app.data.ApiException
 import com.tinsurance.app.data.OperatorWorkApi
 import com.tinsurance.app.data.StaffApiClient
@@ -26,6 +27,7 @@ internal class StaffAuthViewModel(private val api: StaffApiClient) : ViewModel()
     private val _state = MutableStateFlow<StaffAuthState>(StaffAuthState.Restoring)
     val state = _state.asStateFlow()
     val operatorApi: OperatorWorkApi = api
+    val adminApi: AdminApi = api
 
     init {
         restore()
