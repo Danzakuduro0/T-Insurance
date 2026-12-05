@@ -40,16 +40,19 @@ import ru.tinsurance.api.RefreshRequest
 import ru.tinsurance.api.Role
 import ru.tinsurance.api.UserDto
 import ru.tinsurance.api.path
+import ru.tinsurance.api.operator.AssignClaimRequest
 import ru.tinsurance.api.operator.AvailabilityRequest
 import ru.tinsurance.api.operator.ClaimCard
+import ru.tinsurance.api.operator.DashboardDto
 import ru.tinsurance.api.operator.DirectionDto
+import ru.tinsurance.api.operator.OperatorDto
 import ru.tinsurance.api.operator.QueueItem
 
 internal class StaffApiClient(
     private val store: KeyValueStore,
     baseUrl: String = defaultApiBaseUrl,
     engine: (HttpClientConfig<*>.() -> Unit) -> HttpClient = { HttpClient(it) },
-) : OperatorWorkApi {
+) : OperatorWorkApi, AdminApi {
     private val baseUrl = baseUrl.trimEnd('/')
     private val sessionLock = Mutex()
     private var currentSession = StaffSession()
@@ -168,6 +171,21 @@ internal class StaffApiClient(
                 bearerAuth(token)
                 jsonBody(command.request)
             }
+        }.body()
+    }
+
+    override suspend fun dashboard(): DashboardDto = authorized { token ->
+        http.get(baseUrl + OperatorApi.DASHBOARD) { bearerAuth(token) }.body()
+    }
+
+    override suspend fun operators(): List<OperatorDto> = authorized { token ->
+        http.get(baseUrl + OperatorApi.OPERATORS) { bearerAuth(token) }.body()
+    }
+
+    override suspend fun assign(claimId: Long, request: AssignClaimRequest): ClaimCard = authorized { token ->
+        http.post(baseUrl + OperatorApi.CLAIM_ASSIGN.path("id" to claimId)) {
+            bearerAuth(token)
+            jsonBody(request)
         }.body()
     }
 

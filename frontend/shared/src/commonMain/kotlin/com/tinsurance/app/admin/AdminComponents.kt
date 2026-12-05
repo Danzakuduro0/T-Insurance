@@ -41,14 +41,21 @@ internal fun AdminBrand() {
 }
 
 @Composable
-private fun AdminAvatar() {
+private fun AdminAvatar(name: String) {
+    val initials = name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1) }.uppercase()
     Box(Modifier.size(32.dp).background(InsuranceColors.Field, CircleShape), contentAlignment = Alignment.Center) {
-        Caption("СО", color = InsuranceColors.Ink)
+        Caption(initials, color = InsuranceColors.Ink)
     }
 }
 
 @Composable
-internal fun AdminSidebar(screen: AdminScreen, onOpen: (AdminScreen) -> Unit, onProfile: () -> Unit) {
+internal fun AdminSidebar(
+    screen: AdminScreen,
+    onOpen: (AdminScreen) -> Unit,
+    onProfile: () -> Unit,
+    screens: List<AdminScreen>,
+    profileName: String,
+) {
     Column(Modifier.width(208.dp).fillMaxHeight().background(Color.White).padding(horizontal = 16.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         AdminBrand()
@@ -56,23 +63,24 @@ internal fun AdminSidebar(screen: AdminScreen, onOpen: (AdminScreen) -> Unit, on
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             val icons = listOf(Res.drawable.admin_chart, Res.drawable.operator_queue, Res.drawable.admin_team,
                 Res.drawable.admin_settings, Res.drawable.operator_file)
-            listOf("Обзор", "Очередь", "Команда", "Правила", "Журнал").forEachIndexed { index, label ->
-                val next = AdminScreen.entries[index]
+            val labels = listOf("Обзор", "Очередь", "Команда", "Правила", "Журнал")
+            screens.forEach { next ->
+                val index = next.ordinal
                 Row(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(10.dp))
                     .background(if (screen == next) OperatorSelected else Color.Transparent)
                     .selectable(screen == next, role = Role.Tab, onClick = { onOpen(next) }).padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     InsuranceIcon(icons[index], 20.dp)
-                    Text(label, style = MaterialTheme.typography.bodyMedium)
+                    Text(labels[index], style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
         Spacer(Modifier.weight(1f))
         Row(Modifier.fillMaxWidth().height(48.dp).clickable(role = Role.Button, onClickLabel = "Профиль администратора", onClick = onProfile),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AdminAvatar()
+            AdminAvatar(profileName)
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Caption(AdminName, color = InsuranceColors.Ink)
+                Caption(profileName, color = InsuranceColors.Ink)
                 Text("Администратор", style = MaterialTheme.typography.labelSmall, color = InsuranceColors.Muted)
             }
         }
@@ -80,15 +88,21 @@ internal fun AdminSidebar(screen: AdminScreen, onOpen: (AdminScreen) -> Unit, on
 }
 
 @Composable
-internal fun AdminHeader(search: String, onSearch: (String) -> Unit, onNotifications: () -> Unit, onProfile: () -> Unit) {
+internal fun AdminHeader(
+    search: String,
+    onSearch: (String) -> Unit,
+    onNotifications: (() -> Unit)?,
+    onProfile: () -> Unit,
+    profileName: String,
+) {
     Row(Modifier.fillMaxWidth().height(64.dp).background(Color.White).padding(horizontal = 24.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         OperatorInput(search, onSearch, "Номер обращения или договора", Modifier.weight(650f),
             Res.drawable.operator_search, compact = true)
         Spacer(Modifier.weight(280f))
-        OperatorIconButton(Res.drawable.operator_bell, "Уведомления", onNotifications, 24.dp)
-        Box(Modifier.clickable(role = Role.Button, onClickLabel = "Профиль", onClick = onProfile)) { AdminAvatar() }
-        Caption(AdminName, Modifier.width(150.dp), InsuranceColors.Ink)
+        if (onNotifications != null) OperatorIconButton(Res.drawable.operator_bell, "Уведомления", onNotifications, 24.dp)
+        Box(Modifier.clickable(role = Role.Button, onClickLabel = "Профиль", onClick = onProfile)) { AdminAvatar(profileName) }
+        Caption(profileName, Modifier.width(150.dp), InsuranceColors.Ink)
     }
 }
 
