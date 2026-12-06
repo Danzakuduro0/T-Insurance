@@ -42,6 +42,7 @@ import ru.tinsurance.api.UserDto
 import ru.tinsurance.api.path
 import ru.tinsurance.api.operator.AssignClaimRequest
 import ru.tinsurance.api.operator.AvailabilityRequest
+import ru.tinsurance.api.operator.ClaimAuditEvent
 import ru.tinsurance.api.operator.ClaimCard
 import ru.tinsurance.api.operator.DashboardDto
 import ru.tinsurance.api.operator.DirectionDto
@@ -130,6 +131,14 @@ internal class StaffApiClient(
         http.get(baseUrl + OperatorApi.DIRECTIONS) { bearerAuth(token) }.body()
     }
 
+    override suspend fun audit(claimId: Long, limit: Int, offset: Long): Page<ClaimAuditEvent> = authorized { token ->
+        http.get(baseUrl + OperatorApi.CLAIM_AUDIT.path("id" to claimId)) {
+            bearerAuth(token)
+            parameter("limit", limit)
+            parameter("offset", offset)
+        }.body()
+    }
+
     override suspend fun claim(id: Long): ClaimCard = authorized { token ->
         http.get(baseUrl + OperatorApi.CLAIM.path("id" to id)) { bearerAuth(token) }.body()
     }
@@ -160,6 +169,20 @@ internal class StaffApiClient(
                 jsonBody(command.request)
             }
             is OperatorClaimCommand.Cancel -> http.post(actionUrl(OperatorApi.CLAIM_CANCEL)) {
+                bearerAuth(token)
+                jsonBody(command.request)
+            }
+            is OperatorClaimCommand.Reopen -> http.post(actionUrl(OperatorApi.CLAIM_REOPEN)) {
+                bearerAuth(token)
+                jsonBody(command.request)
+            }
+            is OperatorClaimCommand.ReturnToQueue -> http.post(actionUrl(OperatorApi.CLAIM_RETURN_TO_QUEUE)) {
+                bearerAuth(token)
+                jsonBody(command.request)
+            }
+            is OperatorClaimCommand.ReviewPhoto -> http.post(
+                baseUrl + OperatorApi.CLAIM_FILE_QUALITY.path("id" to claimId, "fileId" to command.fileId),
+            ) {
                 bearerAuth(token)
                 jsonBody(command.request)
             }

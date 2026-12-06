@@ -16,9 +16,17 @@ class DashboardService(private val db: Database, private val operators: Operator
             exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             val queues = DashboardRules.queues(DashboardQueries.queues(), config)
             val staff = operators.list()
-            DashboardDto(OffsetDateTime.now().toString(), queues, staff, DashboardQueries.metrics(this),
-                queues.any { it.overloadWarning }, DashboardRules.recommendations(queues, staff),
-                config.queuedThreshold, config.overdueThreshold)
+            val generatedAt = OffsetDateTime.now()
+            DashboardDto(
+                generatedAt = generatedAt.toString(),
+                queues = queues,
+                operators = staff,
+                metrics = DashboardQueries.metrics(this, config.timeZone, generatedAt),
+                overloadWarning = queues.any { it.overloadWarning },
+                recommendations = DashboardRules.recommendations(queues, staff),
+                queuedThreshold = config.queuedThreshold,
+                overdueThreshold = config.overdueThreshold,
+            )
         }
     }
 }

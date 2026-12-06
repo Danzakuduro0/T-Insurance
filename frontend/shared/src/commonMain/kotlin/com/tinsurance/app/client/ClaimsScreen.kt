@@ -26,10 +26,12 @@ fun ClaimsScreen(
     onOpen: (ClaimListItem) -> Unit,
     onPolicies: () -> Unit,
     onRetry: () -> Unit,
+    onResumeLocal: (() -> Unit)? = null,
 ) {
     ScreenBody(spacing = 10.dp) {
         PageTitle("Обращения")
         InsuranceButton("Сообщить о случае", onNew)
+        if (onResumeLocal != null) TextLink("Продолжить черновик с этого устройства", onResumeLocal)
         state.policies.firstOrNull()?.let { policy ->
             InsuranceCard(background = InsuranceColors.Field, border = null, onClick = onPolicies) {
                 InfoRow(

@@ -19,7 +19,7 @@ import ru.tinsurance.api.operator.DirectionDto
 import ru.tinsurance.api.operator.ReleaseClaimRequest
 import ru.tinsurance.api.operator.ReviewResultRequest
 
-internal enum class OperatorWorkDialog { DECISION, MATERIALS, REPLACE_PHOTO, COMPLETE, RELEASE, CANCEL }
+internal enum class OperatorWorkDialog { DECISION, PHOTO_QUALITY, MATERIALS, REPLACE_PHOTO, COMPLETE, RELEASE, CANCEL }
 
 @Composable
 internal fun OperatorActionDialog(
@@ -38,6 +38,12 @@ internal fun OperatorActionDialog(
     val error = (action as? OperatorLoad.Failed)?.message
     val dismiss = { if (!submitting) onDismiss() }
     when (type) {
+        OperatorWorkDialog.PHOTO_QUALITY -> {
+            val item = card.files.getOrNull(photo)?.takeIf { access.canEdit && it.canReviewQuality } ?: return
+            PhotoQualityDialog(item, submitting, error, dismiss) {
+                onCommands(listOf(OperatorClaimCommand.ReviewPhoto(item.file.id, it)))
+            }
+        }
         OperatorWorkDialog.DECISION -> {
             val options = OperatorDecisionOptions(card, directions)
             OperatorCorrectionDialog(

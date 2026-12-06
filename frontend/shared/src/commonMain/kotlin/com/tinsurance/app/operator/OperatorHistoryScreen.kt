@@ -19,11 +19,13 @@ fun OperatorHistoryScreen(
     eventType: String = "ДТП",
     onBack: (() -> Unit)? = null,
     showClientEvents: Boolean = false,
+    audit: (@Composable () -> Unit)? = null,
 ) {
     var tab by rememberSaveable(claim.number) { mutableStateOf(0) }
     var expanded by remember(claim.number, events) { mutableStateOf(events.firstOrNull { it.correction != null }) }
-    val tabs = if (showClientEvents) listOf("Все события", "События для клиента")
+    val eventTabs = if (showClientEvents) listOf("Все события", "События для клиента")
         else listOf("Все события", "Изменения", "Уведомления")
+    val tabs = if (audit == null) eventTabs else eventTabs + "Журнал операций"
     val shown = when {
         showClientEvents && tab == 1 -> events.filter { it.visibleToClient }
         !showClientEvents && tab == 1 -> events.filterNot { it.notification }
@@ -34,7 +36,11 @@ fun OperatorHistoryScreen(
         OperatorHeading("История обращения", "№ ${claim.number} · $eventType · ${claim.car.substringBefore(" 2019")} · ${claim.policy}") {
             if (onBack != null) TextButton(onClick = onBack) { Text("К карточке") }
         }
-        SegmentedTabs(tabs, tab) { tab = it }
+        SegmentedTabs(tabs, tab.coerceIn(tabs.indices)) { tab = it }
+        if (audit != null && tab == tabs.lastIndex) {
+            audit()
+            return@OperatorBody
+        }
         InsuranceCard(padding = 16.dp, spacing = 8.dp) {
             HistoryRow(listOf("Время", "Действие", "Было → Стало", "Автор", "Комментарий"), header = true)
             if (shown.isEmpty()) Caption("В этой категории пока нет событий", Modifier.padding(vertical = 24.dp))
@@ -61,7 +67,7 @@ fun OperatorHistoryScreen(
 }
 
 @Composable
-private fun HistoryRow(values: List<String>, header: Boolean = false, modifier: Modifier = Modifier) {
+internal fun HistoryRow(values: List<String>, header: Boolean = false, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth().heightIn(min = if (header) 32.dp else 50.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         values.zip(listOf(64f, 196f, 300f, 200f, 344f)).forEach { (value, weight) ->

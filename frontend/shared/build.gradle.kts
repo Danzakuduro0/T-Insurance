@@ -52,6 +52,13 @@ kotlin {
     }
     
     sourceSets {
+        val jsJodaTimezoneVersion = "2.22.0"
+        jsMain.dependencies {
+            implementation(npm("@js-joda/timezone", jsJodaTimezoneVersion))
+        }
+        wasmJsMain.dependencies {
+            implementation(npm("@js-joda/timezone", jsJodaTimezoneVersion))
+        }
         androidMain.dependencies {
             implementation(libs.androidx.activity.compose)
             implementation(libs.compose.uiToolingPreview)

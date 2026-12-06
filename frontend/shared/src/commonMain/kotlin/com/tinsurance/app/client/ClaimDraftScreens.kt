@@ -73,7 +73,7 @@ fun DraftContractScreen(
         draft.error?.let { Notice(it) }
         Caption(
             if (claimNumber != null) "Черновик № $claimNumber сохранён"
-            else "Черновик сохранится, когда вы нажмёте «Продолжить»"
+            else "Форма сохраняется на этом устройстве"
         )
     }
 }
@@ -150,7 +150,7 @@ fun DraftEventScreen(draft: DraftState, onChange: ((ClaimForm) -> ClaimForm) -> 
             }
         }
         draft.error?.let { Notice(it) }
-        Caption("Данные сохранятся в черновике, когда вы перейдёте к материалам")
+        Caption("Введённые данные сохраняются на этом устройстве")
     }
 }
 

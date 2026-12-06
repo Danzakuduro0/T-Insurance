@@ -1,11 +1,15 @@
 package ru.tinsurance.server.notifications
 
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.select
 import ru.tinsurance.api.ClaimStatus
+import ru.tinsurance.server.claims.Actor
+import ru.tinsurance.server.claims.AuditEntity
+import ru.tinsurance.server.claims.AuditWriter
 import ru.tinsurance.server.db.*
 import ru.tinsurance.server.jobs.JobQueue
 import ru.tinsurance.server.jobs.JobType
@@ -28,8 +32,13 @@ object StatusNotifications {
                 it[createdAt] = at
                 it[sentAt] = if (channel == "IN_APP") at else null
             }[Notifications.id]
-            if (channel != "IN_APP") JobQueue.enqueue(JobType.SEND_NOTIFICATION,
-                buildJsonObject { put("notificationId", id) }, "SEND_NOTIFICATION:$id", at)
+            if (channel == "IN_APP") {
+                AuditWriter.record(claimId, AuditEntity.NOTIFICATION, id, "NOTIFICATION_SENT", Actor.SYSTEM,
+                    newValue = JsonPrimitive(channel), at = at)
+            } else {
+                JobQueue.enqueue(JobType.SEND_NOTIFICATION, buildJsonObject { put("notificationId", id) },
+                    "SEND_NOTIFICATION:$id", at)
+            }
         }
     }
 }

@@ -86,5 +86,15 @@ class OpenApiTest {
         assertTrue("MobileBearer" in operation(MobileApi.CLAIMS, "get").getValue("security").jsonArray[0].jsonObject)
         assertTrue("OperatorBearer" in operation(OperatorApi.DASHBOARD, "get").getValue("security").jsonArray[0].jsonObject)
         assertFalse("content" in operation(MobileApi.LOGOUT, "post").getValue("responses").jsonObject.getValue("204").jsonObject)
+        val schemas = document.getValue("components").jsonObject.getValue("schemas").jsonObject
+        fun responseItem(path: String): String {
+            val ref = operation(path, "get").getValue("responses").jsonObject.getValue("200").jsonObject
+                .getValue("content").jsonObject.getValue("application/json").jsonObject.getValue("schema").jsonObject
+                .getValue("\$ref").jsonPrimitive.content.substringAfterLast('/')
+            return schemas.getValue(ref).jsonObject.getValue("properties").jsonObject.getValue("items").jsonObject
+                .getValue("items").jsonObject.getValue("\$ref").jsonPrimitive.content
+        }
+        assertEquals("#/components/schemas/ClaimAuditEvent", responseItem(OperatorApi.CLAIM_AUDIT))
+        assertEquals("#/components/schemas/QueueItem", responseItem(OperatorApi.QUEUE))
     }
 }

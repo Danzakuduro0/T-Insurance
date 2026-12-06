@@ -7,6 +7,7 @@ import ru.tinsurance.api.*
 import ru.tinsurance.api.operator.*
 import ru.tinsurance.server.operator.ClaimCardQueries
 import ru.tinsurance.server.assignment.AutoAssigner
+import ru.tinsurance.server.assignment.OperatorRepository
 import ru.tinsurance.server.claims.*
 import ru.tinsurance.server.common.*
 import ru.tinsurance.server.db.*
@@ -17,7 +18,20 @@ class OperatorActionsService(
     private val claimsConfig: ClaimsConfig,
     private val maxFiles: Int,
     private val autoAssigner: AutoAssigner,
+    operators: OperatorRepository,
 ) {
+    private val corrections = AdminClaimCorrections(operators)
+
+    suspend fun reopen(actor: Actor, claimId: Long, request: ReopenClaimRequest): ClaimCard = db.tx {
+        corrections.reopen(actor, claimId, request)
+        ClaimCardQueries.card(claimId)
+    }
+
+    suspend fun returnToQueue(actor: Actor, claimId: Long, request: ReleaseClaimRequest): ClaimCard = db.tx {
+        corrections.returnToQueue(actor, claimId, request.reason)
+        ClaimCardQueries.card(claimId)
+    }
+
     suspend fun requestMaterials(actor: Actor, claimId: Long, request: RequestMaterialsRequest): ClaimCard = db.tx {
         val claim = inReview(actor, claimId)
         MaterialsRequestValidator.validate(claim, request, maxFiles)

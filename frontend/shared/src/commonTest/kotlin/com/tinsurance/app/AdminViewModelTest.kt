@@ -3,6 +3,7 @@ package com.tinsurance.app
 import com.tinsurance.app.admin.AdminViewModel
 import com.tinsurance.app.data.AdminApi
 import com.tinsurance.app.data.ApiException
+import com.tinsurance.app.data.OperatorClaimCommand
 import com.tinsurance.app.data.OperatorQueueFilters
 import com.tinsurance.app.data.QueueAssignment
 import com.tinsurance.app.operator.OperatorLoad
@@ -222,6 +223,8 @@ private class TestAdminApi : AdminApi {
         return operatorClaimCard(claimId)
     }
 
+    override suspend fun execute(claimId: Long, command: OperatorClaimCommand): ClaimCard = error("Действие не ожидается")
+    override suspend fun audit(claimId: Long, limit: Int, offset: Long) = error("Журнал не ожидается")
     override suspend fun claim(id: Long) = error("Не запрашивается")
     override suspend fun attachment(claimId: Long, fileId: Long) = error("Не запрашивается")
 }

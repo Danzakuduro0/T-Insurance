@@ -17,6 +17,7 @@ import ru.tinsurance.server.auth.LoginThrottleConfig
 import ru.tinsurance.server.auth.SessionRepository
 import ru.tinsurance.server.auth.TokenService
 import ru.tinsurance.server.claims.ClaimsConfig
+import ru.tinsurance.server.claims.InfoRequestExpiry
 import ru.tinsurance.server.common.days
 import ru.tinsurance.server.common.tx
 import ru.tinsurance.server.files.FileAccessService
@@ -62,7 +63,7 @@ class AppContainer(
     val dashboard = DashboardService(database, operators, DashboardConfig.from(config))
     private val autoAssigner = AutoAssigner(operators, assignmentConfig.autoAssign)
     val assignments = AssignmentService(database, operators, autoAssigner)
-    val operatorActions = OperatorActionsService(database, claimsConfig, filesConfig.maxFilesPerClaim, autoAssigner)
+    val operatorActions = OperatorActionsService(database, claimsConfig, filesConfig.maxFilesPerClaim, autoAssigner, operators)
     private val sessionRetention = config.days("security.sessionRetentionDays", 30)
 
     val analysisConfig = AnalysisConfig.from(config)
@@ -78,6 +79,7 @@ class AppContainer(
         maintenanceTasks = listOf(
             { database.tx { RouteClaimHandler.scheduleMissing(this) } },
             { database.tx { SessionRepository.deleteStale(OffsetDateTime.now().minus(sessionRetention)) } },
+            { database.tx { InfoRequestExpiry.expireOverdue(OffsetDateTime.now()) } },
             { database.tx { autoAssigner.sweep() } },
         ),
     )

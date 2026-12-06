@@ -47,6 +47,7 @@ fun OperatorMaterialsScreen(
     onBack: (() -> Unit)? = null,
     onOpenPdf: ((Long) -> Unit)? = null,
     actionPending: Boolean = false,
+    onQualityReview: (() -> Unit)? = null,
 ) {
     val item = card?.files?.getOrNull(selected)
     val file = item?.file
@@ -157,6 +158,9 @@ fun OperatorMaterialsScreen(
                     OperatorTitle("Результат анализа")
                     if (item != null) {
                         OperatorFileAnalysis(item)
+                        if (onQualityReview != null && item.canReviewQuality) {
+                            InsuranceButton("Оценить качество фото", onQualityReview, secondary = true, enabled = canChange)
+                        }
                     } else {
                         OperatorBadge(
                             when { correction != null -> "Проверено специалистом"; selected == 2 -> "Анализ ожидается"; else -> "Нужна ручная проверка" },
@@ -251,7 +255,12 @@ private fun OperatorFileAnalysis(item: OperatorFileDto) {
         OperatorValue("Вероятное повреждение", damageTitle(analysis.damageType))
         analysis.damageConfidence?.let { OperatorValue("Уверенность модели", "${(it * 100).toInt()}%") }
         analysis.carPart?.let { OperatorValue("Деталь", it) }
-        OperatorValue("Качество фото", if (analysis.qualityOk) "Подходит" else "Требуется проверка")
+        OperatorValue("Автоматическая проверка качества", analysis.qualityOk.qualityLabel())
+    }
+    item.qualityReview?.let { review ->
+        OperatorValue("Оценка сотрудника", review.acceptable.qualityLabel())
+        Caption(listOfNotNull(review.actorName, review.at.operatorDate()).joinToString(" · "))
+        Caption(review.reason)
     }
     item.foundInOtherClaim?.let { OperatorNotice("${it.matchTitle} в обращении ${it.claimNumber}", warning = true) }
 }

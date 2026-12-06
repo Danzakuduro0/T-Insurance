@@ -31,6 +31,7 @@ fun OperatorCaseScreen(
     onRelease: (() -> Unit)? = null,
     onCancel: (() -> Unit)? = null,
     actionPending: Boolean = false,
+    staffActions: (@Composable () -> Unit)? = null,
 ) {
     val canChange = !actionPending && (card != null || claim.editable)
     OperatorBody {
@@ -45,6 +46,7 @@ fun OperatorCaseScreen(
                 InsuranceButton("Завершить обработку", onComplete, enabled = canChange)
             }
         }
+        staffActions?.invoke()
         if (card?.isOverdue == true) OperatorNotice("Срок рассмотрения истёк", warning = true)
         if (card == null && !claim.editable && onTake != null) {
             when {

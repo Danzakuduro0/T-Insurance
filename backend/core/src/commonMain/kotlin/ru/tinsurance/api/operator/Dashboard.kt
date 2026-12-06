@@ -1,5 +1,7 @@
 package ru.tinsurance.api.operator
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -18,6 +20,7 @@ data class DashboardDto(
 data class QueueLoadDto(val directionCode: String, val queued: Long, val queuedUrgent: Long,
     val overdue: Long, val oldestQueuedAt: String?, val overloadWarning: Boolean = false)
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class ProcessingMetricsDto(
     val submittedClaims: Long,
@@ -27,6 +30,12 @@ data class ProcessingMetricsDto(
     val averageCompletionSeconds: Double?,
     val needsInfoClaims: Long,
     val needsInfoShare: Double?,
+    @EncodeDefault val createdToday: Long = 0,
+    @EncodeDefault val inReviewClaims: Long = 0,
+    @EncodeDefault val overdueClaims: Long = 0,
+    @EncodeDefault val firstReviewSamples: Long = 0,
+    @EncodeDefault val averageFirstReviewSeconds: Double? = null,
+    @EncodeDefault val needsInfoTransitions: Long = 0,
 )
 
 @Serializable

@@ -50,6 +50,7 @@ fun App(
     initialOperatorScreen: OperatorScreen? = null,
     initialAdminScreen: AdminScreen? = null,
     showDemo: Boolean = false,
+    browserOnline: Boolean? = null,
 ) {
     var role by rememberSaveable { mutableStateOf(when {
         showDemo -> "Demo"
@@ -63,7 +64,7 @@ fun App(
         "Demo" -> DemoLoginScreen { selected -> demoClient = selected == DemoRole.Client; role = selected.name }
         DemoRole.Admin.name -> AdminApp(initialAdminScreen ?: AdminScreen.Overview, onClient = ::client, onDemo = { role = "Demo" })
         DemoRole.Operator.name -> OperatorApp(initialOperatorScreen ?: OperatorScreen.Queue, onClient = ::client, onDemo = { role = "Demo" })
-        else -> ClientApp(showStatusBar, initialScreen, demoClient,
+        else -> ClientApp(showStatusBar, initialScreen, demoClient, browserOnline,
             onOperator = { role = DemoRole.Operator.name }, onAdmin = { role = DemoRole.Admin.name }, onDemo = { role = "Demo" })
     }
 }
@@ -74,6 +75,7 @@ private fun ClientApp(
     showStatusBar: Boolean,
     initialScreen: ClientScreen,
     demo: Boolean,
+    browserOnline: Boolean?,
     onOperator: () -> Unit,
     onAdmin: () -> Unit,
     onDemo: () -> Unit,
@@ -90,7 +92,10 @@ private fun ClientApp(
         val demoDraft = remember { ClaimDraft() }
         val shownDraft = if (claimNumber == "ТС-10429") draft else demoDraft
         val inspection = LocalInspectionMode.current
-        val client = viewModel { ClientViewModel() }
+        val client = viewModel { ClientViewModel(initialOnline = browserOnline) }
+        LaunchedEffect(browserOnline) {
+            if (!inspection && !demo && browserOnline != null) client.onBrowserConnectivityChanged(browserOnline)
+        }
         // В @Preview нет backend: показываем пример списка без входа.
         val claims = if (inspection || demo) PreviewClaims else client.claims
         var demoNotifications by remember { mutableStateOf(PreviewNotifications) }
@@ -116,8 +121,17 @@ private fun ClientApp(
                 }
             }
         }
-        LaunchedEffect(screen, client.user) {
-            if (inspection || demo || client.user == null) return@LaunchedEffect
+        LaunchedEffect(lifecycleOwner, inspection, demo) {
+            if (inspection || demo) return@LaunchedEffect
+            lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    delay(30_000)
+                    client.retryDraft()
+                }
+            }
+        }
+        LaunchedEffect(screen, client.user, browserOnline) {
+            if (inspection || demo || client.user == null || browserOnline == false) return@LaunchedEffect
             when (screen) {
                 ClientScreen.Claims -> { client.loadClaims(); client.refreshUnreadCount() }
                 ClientScreen.Notifications -> client.loadNotifications()
@@ -152,6 +166,23 @@ private fun ClientApp(
             history = emptyList()
             screenName = ClientScreen.Claims.name
             editingReview = false
+        }
+
+        fun openDraftForm(step: ClientScreen) {
+            home()
+            open(ClientScreen.Contract)
+            if (step == ClientScreen.Event) {
+                history = history + ClientScreen.Contract.name
+                screenName = ClientScreen.Event.name
+            }
+        }
+
+        val recovered = client.recoveredDraftScreen
+        LaunchedEffect(recovered, realForm) {
+            if (realForm && recovered != null) {
+                if (screen == ClientScreen.Claims) openDraftForm(recovered)
+                client.acknowledgeDraftRecovery()
+            }
         }
 
         fun back() {
@@ -332,6 +363,14 @@ private fun ClientApp(
                     .background(Color.White)
             ) {
                 if (showStatusBar) PreviewStatusBar()
+                if (!inspection && !demo && client.offline) {
+                    Caption(
+                        "Нет подключения к серверу",
+                        Modifier.fillMaxWidth().background(InsuranceColors.AmberSoft)
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        InsuranceColors.Amber,
+                    )
+                }
                 if (!inspection && !demo && client.user == null) {
                     // Есть сохранённый вход: ждём ответа сервера, а не мигаем формой входа.
                     if (client.restoring) ScreenBody { Caption("Входим…") }
@@ -371,6 +410,9 @@ private fun ClientApp(
                                     onOpen = ::openListedClaim,
                                     onPolicies = { dialog = "policies" },
                                     onRetry = { if (!demo) client.loadClaims() },
+                                    onResumeLocal = client.localDraftScreen?.takeIf { realForm }?.let { step ->
+                                        { client.resumeLocalDraft(); openDraftForm(step) }
+                                    },
                                 )
                             ClientScreen.Contract ->
                                 if (realForm)

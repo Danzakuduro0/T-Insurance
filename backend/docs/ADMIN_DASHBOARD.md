@@ -22,7 +22,13 @@ averageCompletionSeconds — среднее closed_at − submitted_at для т
 
 needsInfoClaims — количество отправленных обращений, которые хотя бы однажды были в NEEDS_INFO. Повторные запросы не удваивают число. needsInfoShare = needsInfoClaims / submittedClaims.
 
-При пустой выборке средние и доля равны null, счётчики — 0. Все части ответа читаются в одной read-only транзакции REPEATABLE READ.
+`createdToday` считает обращения, включая черновики, за текущий день в `APP_TIME_ZONE`. `inReviewClaims`
+считает текущие IN_REVIEW. `overdueClaims` считает активные обращения с истёкшим SLA текущего статуса.
+
+`averageFirstReviewSeconds` считает время от отправки до первого IN_REVIEW, `firstReviewSamples` показывает размер
+выборки. `needsInfoTransitions` учитывает каждый переход в NEEDS_INFO, включая повторные запросы.
+
+При пустой выборке средние и доля равны null, счётчики равны 0. Все части ответа читаются в одной read-only транзакции REPEATABLE READ.
 
 ## Перегрузка и рекомендации
 
@@ -38,4 +44,4 @@ application.yaml: dashboard.queuedThreshold=20, dashboard.overdueThreshold=5. О
 
 Пакет dashboard: DashboardRoutes → DashboardService → DashboardQueries; DashboardRules отвечает за предупреждения и рекомендации, DashboardConfig — за пороги. Очереди читаются из существующего queue_load. Операторы — через существующий OperatorRepository, чтобы совпадать с правилами назначения. Новых миграций и зависимостей нет.
 
-Postman: папка «8. Администрирование» — вход администратора, затем dashboard. Используется отдельный adminToken. Тесты: DashboardTest и полный :server:test. Фронтенду нужно реализовать экран на основании DTO; собственный UI в этот шаг бэкенда не входит.
+Postman: папка «8. Администрирование» — вход администратора, затем dashboard. Используется отдельный adminToken. Тесты: DashboardTest и полный :server:test. Эти данные используются на вкладке «Обзор» в веб-кабинете администратора.

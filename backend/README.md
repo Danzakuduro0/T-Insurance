@@ -125,7 +125,7 @@ API, permissions and Postman instructions: [docs/OPERATOR_ACTIONS.md](docs/OPERA
 
 ## OpenAPI и Swagger UI
 
-`/swagger` — интерактивная документация, `/openapi.json` — контракт. [Инструкция](docs/OPENAPI.md).
+`/swagger` — интерактивная документация, `/openapi.json` — контракт, [openapi.yaml](docs/openapi.yaml) — его снимок. [Инструкция](docs/OPENAPI.md).
 
 
 ## S3 для вложений

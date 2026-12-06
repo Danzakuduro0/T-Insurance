@@ -38,6 +38,8 @@ data class ClaimForm(
 
 const val ParticipantsField = ClaimField.PARTICIPANTS
 
+private val EventTimePattern = Regex("([01][0-9]|2[0-3]):[0-5][0-9]")
+
 /** Поля формы для типа события, кроме участников — у них свой блок. */
 fun EventTypeDto.formFields() = fields.filter { it.code != ParticipantsField }
 
@@ -48,7 +50,7 @@ val EventTypeDto.needsParticipants get() = fields.any { it.code == ParticipantsF
 fun validateForm(form: ClaimForm, type: EventTypeDto?, now: kotlin.time.Instant = Clock.System.now()) =
     buildMap {
         if (!isValidDate(form.date)) put("date", "Укажите дату в формате ДД.ММ.ГГГГ")
-        if (!Regex("([01][0-9]|2[0-3]):[0-5][0-9]").matches(form.time)) put("time", "Укажите время ЧЧ:ММ")
+        if (!EventTimePattern.matches(form.time)) put("time", "Укажите время ЧЧ:ММ")
         val at = eventInstant(form)
         if (at != null && at > now) put("date", "Дата события не может быть в будущем")
         type?.formFields().orEmpty()
@@ -65,9 +67,9 @@ private fun eventInstant(form: ClaimForm): kotlin.time.Instant? {
 }
 
 private fun localDateTime(form: ClaimForm): LocalDateTime? {
-    if (!isValidDate(form.date)) return null
+    if (!isValidDate(form.date) || !EventTimePattern.matches(form.time)) return null
     val (day, month, year) = form.date.split('.').map { it.toInt() }
-    val (hour, minute) = form.time.split(':').map { it.toIntOrNull() ?: return null }
+    val (hour, minute) = form.time.split(':').map { it.toInt() }
     return runCatching { LocalDateTime(year, month, day, hour, minute) }.getOrNull()
 }
 
@@ -110,7 +112,7 @@ private fun ClaimForm.detailsJson(type: EventTypeDto): JsonObject? {
                 when (field.valueType) {
                     FieldValueType.BOOLEAN -> field.code to JsonPrimitive(flags[field.code] == true)
                     FieldValueType.STRING ->
-                        text[field.code]?.takeIf { it.isNotBlank() }?.let { field.code to JsonPrimitive(it) }
+                        text[field.code]?.let { field.code to JsonPrimitive(it) }
                     else -> null
                 }
             }

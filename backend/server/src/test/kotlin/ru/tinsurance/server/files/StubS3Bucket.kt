@@ -17,7 +17,9 @@ internal class StubS3Bucket : AutoCloseable {
         start()
     }
 
-    fun config() = TestDatabase.config(
+    fun config() = TestDatabase.config(*settings())
+
+    fun settings() = arrayOf(
         "storage.provider" to "s3",
         "storage.s3.endpoint" to "http://127.0.0.1:${server.address.port}",
         "storage.s3.bucket" to "test-bucket",

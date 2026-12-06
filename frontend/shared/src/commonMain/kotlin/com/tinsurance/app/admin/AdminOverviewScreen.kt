@@ -21,7 +21,6 @@ import org.jetbrains.compose.resources.painterResource
 import tinsurance.shared.generated.resources.*
 import ru.tinsurance.api.OperatorAvailability
 import ru.tinsurance.api.operator.DashboardDto
-import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 @Composable
@@ -131,15 +130,13 @@ private fun DashboardContent(
         }
     }
     val metrics = dashboard.metrics
-    val needsInfo = metrics.needsInfoShare?.let { "${metrics.needsInfoClaims} · ${(it * 100).roundToInt()}%" }
-        ?: metrics.needsInfoClaims.toString()
     AdminMetrics(listOf(
-        "Подано" to metrics.submittedClaims.toString(),
+        "Новые обращения сегодня" to metrics.createdToday.toString(),
         "В очереди" to dashboard.queues.sumOf { it.queued }.toString(),
-        "До назначения (среднее)" to metrics.averageFirstAssignmentSeconds.adminDuration(),
-        "До завершения (среднее)" to metrics.averageCompletionSeconds.adminDuration(),
-        "Нужны уточнения" to needsInfo,
-        "Просрочены в очереди" to dashboard.queues.sumOf { it.overdue }.toString(),
+        "На рассмотрении" to metrics.inReviewClaims.toString(),
+        "Просрочено" to metrics.overdueClaims.toString(),
+        "Среднее время до начала рассмотрения" to metrics.averageFirstReviewSeconds.adminDuration(),
+        "Запросы уточнений" to metrics.needsInfoTransitions.toString(),
     ))
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         InsuranceCard(Modifier.weight(760f), padding = 16.dp, spacing = 12.dp) {

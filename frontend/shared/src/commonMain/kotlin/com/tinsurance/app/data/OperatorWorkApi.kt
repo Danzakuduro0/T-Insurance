@@ -6,7 +6,9 @@ import ru.tinsurance.api.operator.CancelClaimRequest
 import ru.tinsurance.api.operator.ClaimCard
 import ru.tinsurance.api.operator.ConfirmDecisionRequest
 import ru.tinsurance.api.operator.OverrideDecisionRequest
+import ru.tinsurance.api.operator.PhotoQualityReviewRequest
 import ru.tinsurance.api.operator.ReleaseClaimRequest
+import ru.tinsurance.api.operator.ReopenClaimRequest
 import ru.tinsurance.api.operator.RequestMaterialsRequest
 import ru.tinsurance.api.operator.ReviewResultRequest
 
@@ -24,6 +26,9 @@ internal sealed interface OperatorClaimCommand {
     data class RequestMaterials(val request: RequestMaterialsRequest) : OperatorClaimCommand
     data class SaveReviewResult(val request: ReviewResultRequest) : OperatorClaimCommand
     data class Cancel(val request: CancelClaimRequest) : OperatorClaimCommand
+    data class Reopen(val request: ReopenClaimRequest) : OperatorClaimCommand
+    data class ReturnToQueue(val request: ReleaseClaimRequest) : OperatorClaimCommand
+    data class ReviewPhoto(val fileId: Long, val request: PhotoQualityReviewRequest) : OperatorClaimCommand
     data class Confirm(val request: ConfirmDecisionRequest) : OperatorClaimCommand
     data class Override(val request: OverrideDecisionRequest) : OperatorClaimCommand
 }

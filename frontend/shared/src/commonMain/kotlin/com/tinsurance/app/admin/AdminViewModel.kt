@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tinsurance.app.data.AdminApi
 import com.tinsurance.app.data.ApiException
+import com.tinsurance.app.data.OperatorClaimCommand
 import com.tinsurance.app.data.OperatorQueueFilters
 import com.tinsurance.app.data.QueueAssignment
 import com.tinsurance.app.operator.OperatorLoad
@@ -116,6 +117,19 @@ internal class AdminViewModel(
     }
 
     suspend fun claim(id: Long): OperatorLoad<ClaimCard> = read { api.claim(id) }
+
+    suspend fun audit(claimId: Long, limit: Int, offset: Long) = read { api.audit(claimId, limit, offset) }
+
+    suspend fun execute(claimId: Long, command: OperatorClaimCommand): ClaimCard = try {
+        api.execute(claimId, command).also {
+            refreshDashboard()
+            refreshQueue()
+            if (state.value.operators is OperatorLoad.Ready) refreshOperators()
+        }
+    } catch (error: ApiException) {
+        expireSession(error)
+        throw error
+    }
 
     suspend fun attachment(claimId: Long, fileId: Long): ByteArray = try {
         api.attachment(claimId, fileId)
