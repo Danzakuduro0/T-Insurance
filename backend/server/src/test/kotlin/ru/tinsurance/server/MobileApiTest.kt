@@ -7,6 +7,9 @@ import ru.tinsurance.server.demo.DemoData
 import io.ktor.client.call.*
 import io.ktor.client.request.*
 import io.ktor.http.*
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import java.util.UUID
 import kotlin.test.*
 
@@ -24,21 +27,22 @@ class MobileApiTest {
             clientRequestId = UUID.randomUUID().toString(),
         )
 
-        val first = client.post("/api/mobile/claims") {
-            bearerAuth(token); contentType(ContentType.Application.Json); setBody(request)
+        val responses = coroutineScope {
+            List(2) {
+                async {
+                    client.post("/api/mobile/claims") {
+                        bearerAuth(token); contentType(ContentType.Application.Json); setBody(request)
+                    }
+                }
+            }.awaitAll()
         }
-        assertEquals(HttpStatusCode.Created, first.status)
-        val claim = first.body<ClaimDetails>()
+        assertEquals(listOf(200, 201), responses.map { it.status.value }.sorted())
+        val claims = responses.map { it.body<ClaimDetails>() }
+        val claim = claims.first()
+        assertTrue(claims.all { it.id == claim.id })
         assertEquals(ClaimStatus.DRAFT, claim.status)
         assertEquals("Черновик", claim.statusTitle)
         assertTrue(claim.claimNumber.startsWith("TS-"))
-
-        // повтор с тем же clientRequestId (плохая сеть) — то же обращение, без дубля
-        val retry = client.post("/api/mobile/claims") {
-            bearerAuth(token); contentType(ContentType.Application.Json); setBody(request)
-        }
-        assertEquals(HttpStatusCode.OK, retry.status)
-        assertEquals(claim.id, retry.body<ClaimDetails>().id)
 
         val list = client.get("/api/mobile/claims") { bearerAuth(token) }.body<List<ClaimListItem>>()
         assertEquals(1, list.count { it.id == claim.id })

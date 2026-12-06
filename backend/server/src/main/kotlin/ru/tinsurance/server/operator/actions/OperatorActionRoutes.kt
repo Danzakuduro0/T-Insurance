@@ -23,6 +23,12 @@ fun Route.operatorActionRoutes(actions: OperatorActionsService) {
         }
         call.respond(actions.complete(call.user.actor, call.longParam("id"), reviewResultId))
     }
+    post(OperatorApi.CLAIM_REOPEN) {
+        call.respond(actions.reopen(call.user.actor, call.longParam("id"), call.receive<ReopenClaimRequest>()))
+    }
+    post(OperatorApi.CLAIM_RETURN_TO_QUEUE) {
+        call.respond(actions.returnToQueue(call.user.actor, call.longParam("id"), call.receive<ReleaseClaimRequest>()))
+    }
     post(OperatorApi.CLAIM_CANCEL) {
         call.respond(actions.cancel(call.user.actor, call.longParam("id"), call.receive<CancelClaimRequest>()))
     }

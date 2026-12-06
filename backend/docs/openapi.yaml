@@ -373,7 +373,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
     patch:
-      summary: Изменить черновик; при NEEDS_INFO только запрошенные поля; null не изменяет поле
+      summary: Изменить черновик или запрошенные поля NEEDS_INFO
       operationId: patch_api_mobile_claims__id_
       tags:
       - Клиент
@@ -387,6 +387,11 @@ paths:
           type: integer
           format: int64
           minimum: 1
+      - name: draftOnly
+        in: query
+        description: true — сохранить только пока обращение в DRAFT. По умолчанию false
+        schema:
+          type: boolean
       responses:
         '200':
           description: Результат операции
@@ -799,6 +804,45 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /api/operator/claims/{id}/audit:
+    get:
+      summary: Журнал операций по обращению кроме DRAFT, сначала новые
+      operationId: get_api_operator_claims__id__audit
+      tags:
+      - Оператор и администратор
+      security:
+      - OperatorBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: limit
+        in: query
+        description: 1–200, по умолчанию 50
+        schema:
+          type: integer
+      - name: offset
+        in: query
+        description: По умолчанию 0
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Результат операции
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageOfClaimAuditEvent'
+        default:
+          description: 'Ошибка: 400 — данные, 401 — вход, 403 — права, 404 — ресурс, 409 — конфликт, 413 — размер, 500 — сервер'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/operator/me/availability:
     put:
       summary: Изменить свою смену (OPERATOR)
@@ -1164,9 +1208,79 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/CancelClaimRequest'
+  /api/operator/claims/{id}/reopen:
+    post:
+      summary: Повторно открыть COMPLETED с причиной и назначением оператора (ADMIN)
+      operationId: post_api_operator_claims__id__reopen
+      tags:
+      - Оператор и администратор
+      security:
+      - OperatorBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          description: Результат операции
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimCard'
+        default:
+          description: 'Ошибка: 400 — данные, 401 — вход, 403 — права, 404 — ресурс, 409 — конфликт, 413 — размер, 500 — сервер'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReopenClaimRequest'
+  /api/operator/claims/{id}/return-to-queue:
+    post:
+      summary: Вернуть NEEDS_INFO или CANCELLED в очередь с причиной (ADMIN)
+      operationId: post_api_operator_claims__id__return_to_queue
+      tags:
+      - Оператор и администратор
+      security:
+      - OperatorBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          description: Результат операции
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimCard'
+        default:
+          description: 'Ошибка: 400 — данные, 401 — вход, 403 — права, 404 — ресурс, 409 — конфликт, 413 — размер, 500 — сервер'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReleaseClaimRequest'
   /api/operator/dashboard:
     get:
-      summary: Нагрузка и показатели (только ADMIN); секунды, доли 0–1, все время
+      summary: Нагрузка и показатели (ADMIN). Сроки в секундах, созданные сегодня по часовому поясу приложения
       operationId: get_api_operator_dashboard
       tags:
       - Оператор и администратор
@@ -1271,13 +1385,55 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Page'
+                $ref: '#/components/schemas/PageOfQueueItem'
         default:
           description: 'Ошибка: 400 — данные, 401 — вход, 403 — права, 404 — ресурс, 409 — конфликт, 413 — размер, 500 — сервер'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /api/operator/claims/{id}/files/{fileId}/quality:
+    post:
+      summary: Сохранить ручную оценку фото и причину. Результат автоанализа сохраняется
+      operationId: post_api_operator_claims__id__files__fileId__quality
+      tags:
+      - Оператор и администратор
+      security:
+      - OperatorBearer: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      - name: fileId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+      responses:
+        '200':
+          description: Результат операции
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimCard'
+        default:
+          description: 'Ошибка: 400 — данные, 401 — вход, 403 — права, 404 — ресурс, 409 — конфликт, 413 — размер, 500 — сервер'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PhotoQualityReviewRequest'
   /api/operator/claims/{id}/files/{fileId}/content:
     get:
       summary: Содержимое файла обращения (JPEG/PNG/PDF)
@@ -2363,6 +2519,12 @@ components:
           anyOf:
           - $ref: '#/components/schemas/SimilarFileDto'
           - type: 'null'
+        qualityReview:
+          anyOf:
+          - $ref: '#/components/schemas/PhotoQualityReviewDto'
+          - type: 'null'
+        canReviewQuality:
+          type: boolean
       required:
       - file
       - analysisStatus
@@ -2436,6 +2598,24 @@ components:
       - claimNumber
       - fileId
       - match
+    PhotoQualityReviewDto:
+      type: object
+      properties:
+        acceptable:
+          type: boolean
+        reason:
+          type: string
+        actorName:
+          anyOf:
+          - type: string
+          - type: 'null'
+        at:
+          type: string
+      required:
+      - acceptable
+      - reason
+      - actorName
+      - at
     DecisionDto:
       type: object
       properties:
@@ -2590,6 +2770,108 @@ components:
       - visibility
       - body
       - createdAt
+    MaterialRequestOptions:
+      type: object
+      properties:
+        documentTypes:
+          type: array
+          items:
+            $ref: '#/components/schemas/MaterialRequestChoice'
+        fields:
+          type: array
+          items:
+            $ref: '#/components/schemas/MaterialRequestChoice'
+      required:
+      - documentTypes
+      - fields
+    MaterialRequestChoice:
+      type: object
+      properties:
+        code:
+          type: string
+        title:
+          type: string
+      required:
+      - code
+      - title
+    PageOfClaimAuditEvent:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClaimAuditEvent'
+        total:
+          type: integer
+          format: int64
+        limit:
+          type: integer
+          format: int32
+        offset:
+          type: integer
+          format: int64
+      required:
+      - items
+      - total
+      - limit
+      - offset
+    ClaimAuditEvent:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        entityType:
+          type: string
+        entityId:
+          anyOf:
+          - type: integer
+            format: int64
+          - type: 'null'
+        action:
+          type: string
+        actorType:
+          type: string
+          enum:
+          - SYSTEM
+          - CLIENT
+          - OPERATOR
+          - ADMIN
+        actorId:
+          anyOf:
+          - type: integer
+            format: int64
+          - type: 'null'
+        actorName:
+          anyOf:
+          - type: string
+          - type: 'null'
+        oldValue:
+          anyOf:
+          - {}
+          - type: 'null'
+        newValue:
+          anyOf:
+          - {}
+          - type: 'null'
+        comment:
+          anyOf:
+          - type: string
+          - type: 'null'
+        at:
+          type: string
+      required:
+      - id
+      - entityType
+      - entityId
+      - action
+      - actorType
+      - actorId
+      - actorName
+      - oldValue
+      - newValue
+      - comment
+      - at
     AvailabilityRequest:
       type: object
       properties:
@@ -2669,30 +2951,6 @@ components:
       required:
       - kind
       - reason
-    MaterialRequestOptions:
-      type: object
-      properties:
-        documentTypes:
-          type: array
-          items:
-            $ref: '#/components/schemas/MaterialRequestChoice'
-        fields:
-          type: array
-          items:
-            $ref: '#/components/schemas/MaterialRequestChoice'
-      required:
-      - documentTypes
-      - fields
-    MaterialRequestChoice:
-      type: object
-      properties:
-        code:
-          type: string
-        title:
-          type: string
-      required:
-      - code
-      - title
     RequestMaterialsRequest:
       type: object
       properties:
@@ -2748,6 +3006,18 @@ components:
       required:
       - reason
       - clientComment
+    ReopenClaimRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+        operatorId:
+          anyOf:
+          - type: integer
+            format: int64
+          - type: 'null'
+      required:
+      - reason
     DashboardDto:
       type: object
       properties:
@@ -2837,6 +3107,25 @@ components:
           anyOf:
           - type: number
           - type: 'null'
+        createdToday:
+          type: integer
+          format: int64
+        inReviewClaims:
+          type: integer
+          format: int64
+        overdueClaims:
+          type: integer
+          format: int64
+        firstReviewSamples:
+          type: integer
+          format: int64
+        averageFirstReviewSeconds:
+          anyOf:
+          - type: number
+          - type: 'null'
+        needsInfoTransitions:
+          type: integer
+          format: int64
       required:
       - submittedClaims
       - assignedSamples
@@ -2858,7 +3147,7 @@ components:
       - code
       - directionCode
       - message
-    Page:
+    PageOfQueueItem:
       type: object
       properties:
         items:
@@ -2984,6 +3273,16 @@ components:
       - analysesPending
       - hasDuplicate
       - updatedAt
+    PhotoQualityReviewRequest:
+      type: object
+      properties:
+        acceptable:
+          type: boolean
+        reason:
+          type: string
+      required:
+      - acceptable
+      - reason
   securitySchemes:
     MobileBearer:
       type: http
@@ -2994,4 +3293,4 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: JWT веб-входа; для dashboard и assign требуется ADMIN
+      description: JWT веб-входа. Операции с пометкой ADMIN доступны только администраторам

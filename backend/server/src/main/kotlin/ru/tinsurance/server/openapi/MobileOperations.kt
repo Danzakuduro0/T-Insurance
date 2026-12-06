@@ -12,7 +12,8 @@ internal fun ApiDocument.mobileOperations() {
     operation("get", MobileApi.CLAIMS, "Мои обращения", schema<List<ClaimListItem>>())
     operation("post", MobileApi.CLAIMS, "Создать черновик; UUID clientRequestId обеспечивает идемпотентность", schema<ClaimDetails>(), schema<CreateClaimRequest>(), codes = listOf(200, 201))
     operation("get", MobileApi.CLAIM, "Карточка своего обращения", schema<ClaimDetails>())
-    operation("patch", MobileApi.CLAIM, "Изменить черновик; при NEEDS_INFO только запрошенные поля; null не изменяет поле", schema<ClaimDetails>(), schema<UpdateClaimRequest>())
+    operation("patch", MobileApi.CLAIM, "Изменить черновик или запрошенные поля NEEDS_INFO", schema<ClaimDetails>(), schema<UpdateClaimRequest>(),
+        query = listOf(parameter("draftOnly", "boolean", "true — сохранить только пока обращение в DRAFT. По умолчанию false")))
     operation("get", MobileApi.CLAIM_COMPLETENESS, "Проверка комплектности", schema<CompletenessDto>())
     operation("post", MobileApi.CLAIM_SUBMIT, "Отправить обращение; неполный комплект возвращает NEEDS_INFO", schema<ClaimDetails>())
     operation("get", MobileApi.CLAIM_TIMELINE, "Временная шкала", schema<List<TimelineEvent>>())

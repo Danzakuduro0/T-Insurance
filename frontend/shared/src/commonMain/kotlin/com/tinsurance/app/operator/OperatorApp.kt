@@ -293,6 +293,7 @@ internal fun OperatorApp(
                         onCorrect = { showDialog(OperatorWorkDialog.DECISION) }.takeIf { access.canEdit },
                         onRequest = { showDialog(OperatorWorkDialog.REPLACE_PHOTO) }
                             .takeIf { access.inReview && selectedFile?.canRequestReplacement == true },
+                        onQualityReview = { showDialog(OperatorWorkDialog.PHOTO_QUALITY) }.takeIf { access.canEdit },
                         onDownload = { download(card, it) }, actionPending = submitting,
                         card = card, loadPhoto = { model.photoPreview(card.id, it) }, onBack = { screen = OperatorScreen.Case },
                         onOpenPdf = previewPdf?.let { open ->
@@ -303,6 +304,7 @@ internal fun OperatorApp(
                         claim, remember(card, directions) { card.operatorHistory(directions) },
                         eventType = card.eventTypeName ?: "Обращение", onBack = { screen = OperatorScreen.Case },
                         showClientEvents = true,
+                        audit = { StaffAuditLog(card.id) { limit, offset -> model.audit(card.id, limit, offset) } },
                     )
                     else -> OperatorCaseScreen(
                         claim, onMaterials = { fileIndex = it; screen = OperatorScreen.Materials },

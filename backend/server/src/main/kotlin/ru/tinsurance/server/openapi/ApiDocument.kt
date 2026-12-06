@@ -43,7 +43,7 @@ class ApiDocument {
         "servers" to JsonArray(listOf(obj("url" to str("/")))),
         "paths" to JsonObject(paths.mapValues { JsonObject(it.value) }),
         "components" to obj("schemas" to JsonObject(schemas.definitions), "securitySchemes" to obj(
-            "MobileBearer" to bearer("JWT мобильного входа"), "OperatorBearer" to bearer("JWT веб-входа; для dashboard и assign требуется ADMIN"))))
+            "MobileBearer" to bearer("JWT мобильного входа"), "OperatorBearer" to bearer("JWT веб-входа. Операции с пометкой ADMIN доступны только администраторам"))))
 
     private fun bearer(description: String) = obj("type" to str("http"), "scheme" to str("bearer"), "bearerFormat" to str("JWT"), "description" to str(description))
     private fun content(schema: JsonObject, mime: String = "application/json") = obj(mime to obj("schema" to schema))

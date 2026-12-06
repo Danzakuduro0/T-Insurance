@@ -223,6 +223,13 @@ internal class OperatorViewModel(
         selectionGeneration++
     }
 
+    suspend fun audit(claimId: Long, limit: Int, offset: Long) = try {
+        OperatorLoad.Ready(api.audit(claimId, limit, offset))
+    } catch (error: ApiException) {
+        handleAuthError(error)
+        OperatorLoad.Failed(error.message ?: "Не удалось загрузить журнал")
+    }
+
     suspend fun attachment(claimId: Long, fileId: Long): ByteArray = try {
         api.attachment(claimId, fileId)
     } catch (error: ApiException) {

@@ -102,6 +102,8 @@ class MobileApiClient(
 
     val signedIn get() = tokens != null
 
+    internal val claimDrafts get() = storage.claimDrafts
+
     /** Есть сохранённый вход с прошлого запуска — его можно восстановить через [restore]. */
     val hasStoredSession get() = storage.refreshToken != null
 
@@ -231,9 +233,10 @@ class MobileApiClient(
     }
 
     /** В черновике меняются любые поля; после запроса уточнений — только запрошенные. null — не меняется. */
-    suspend fun updateClaim(id: Long, request: UpdateClaimRequest): ClaimDetails = call {
+    suspend fun updateClaim(id: Long, request: UpdateClaimRequest, draftOnly: Boolean = false): ClaimDetails = call {
         http
             .patch(claimPath(MobileApi.CLAIM, id)) {
+                if (draftOnly) parameter("draftOnly", true)
                 contentType(ContentType.Application.Json)
                 setBody(request)
             }

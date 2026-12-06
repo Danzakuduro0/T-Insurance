@@ -123,6 +123,13 @@ class SubmitTest {
         assertEquals(1, queryLong("select count(*) from info_requests where claim_id = ${claim.id} and status = 'CANCELLED'"))
         assertEquals(1, queryLong("select count(*) from info_requests where claim_id = ${claim.id} and status = 'OPEN'"))
 
+        val staleDraftSync = http.patch("/api/mobile/claims/${claim.id}") {
+            bearerAuth(s.token); contentType(ContentType.Application.Json)
+            parameter("draftOnly", true)
+            setBody(UpdateClaimRequest(description = "Текст из офлайн-черновика"))
+        }
+        assertEquals(HttpStatusCode.Conflict, staleDraftSync.status)
+
         // дозаполнили поля и документы
         val patched = http.patch("/api/mobile/claims/${claim.id}") {
             bearerAuth(s.token); contentType(ContentType.Application.Json)

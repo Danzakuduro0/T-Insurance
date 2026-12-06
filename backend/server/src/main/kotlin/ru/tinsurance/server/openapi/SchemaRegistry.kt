@@ -27,7 +27,11 @@ class SchemaRegistry {
     }
 
     private fun reference(d: SerialDescriptor): JsonObject {
-        val name = d.serialName.removeSuffix("?").substringAfterLast('.')
+        val baseName = d.serialName.removeSuffix("?").substringAfterLast('.')
+        val name = if (baseName == "Page") {
+            val item = d.getElementDescriptor(0).getElementDescriptor(0)
+            "PageOf" + item.serialName.removeSuffix("?").substringAfterLast('.')
+        } else baseName
         if (name !in definitions) {
             definitions[name] = obj()
             val properties = (0 until d.elementsCount).associate { d.getElementName(it) to schema(d.getElementDescriptor(it)) }

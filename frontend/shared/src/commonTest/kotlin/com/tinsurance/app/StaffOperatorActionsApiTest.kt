@@ -24,6 +24,8 @@ import ru.tinsurance.api.UserDto
 import ru.tinsurance.api.operator.CancelClaimRequest
 import ru.tinsurance.api.operator.ConfirmDecisionRequest
 import ru.tinsurance.api.operator.OverrideDecisionRequest
+import ru.tinsurance.api.operator.PhotoQualityReviewRequest
+import ru.tinsurance.api.operator.ReopenClaimRequest
 import ru.tinsurance.api.operator.ReleaseClaimRequest
 import ru.tinsurance.api.operator.RequestMaterialsRequest
 import ru.tinsurance.api.operator.RequestedMaterial
@@ -67,6 +69,21 @@ class StaffOperatorActionsApiTest {
                 OperatorClaimCommand.Cancel(CancelClaimRequest("Дубликат", "Обращение уже зарегистрировано")),
                 "cancel",
                 """{"reason":"Дубликат","clientComment":"Обращение уже зарегистрировано"}""",
+            ),
+            Action(
+                OperatorClaimCommand.Reopen(ReopenClaimRequest("Повторная проверка", 21)),
+                "reopen",
+                """{"reason":"Повторная проверка","operatorId":21}""",
+            ),
+            Action(
+                OperatorClaimCommand.ReturnToQueue(ReleaseClaimRequest("Исправление статуса")),
+                "return-to-queue",
+                """{"reason":"Исправление статуса"}""",
+            ),
+            Action(
+                OperatorClaimCommand.ReviewPhoto(18, PhotoQualityReviewRequest(false, "Нужен общий план")),
+                "files/18/quality",
+                """{"acceptable":false,"reason":"Нужен общий план"}""",
             ),
             Action(
                 OperatorClaimCommand.Confirm(ConfirmDecisionRequest(DecisionKind.ROUTING)),

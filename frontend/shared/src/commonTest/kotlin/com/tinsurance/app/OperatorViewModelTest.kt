@@ -338,6 +338,8 @@ class OperatorViewModelTest {
 
         override suspend fun directions() = emptyList<DirectionDto>()
 
+        override suspend fun audit(claimId: Long, limit: Int, offset: Long) = error("Журнал не ожидается")
+
         override suspend fun claim(id: Long) = cardLoaded.await().let { savedCard ?: operatorClaimCard(id) }
 
         override suspend fun execute(claimId: Long, command: OperatorClaimCommand): ClaimCard {

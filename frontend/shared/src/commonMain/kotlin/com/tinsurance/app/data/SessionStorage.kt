@@ -31,6 +31,8 @@ expect fun platformKeyValueStore(): KeyValueStore
  */
 @OptIn(ExperimentalUuidApi::class)
 class SessionStorage(private val store: KeyValueStore = platformKeyValueStore()) {
+    internal val claimDrafts = ClaimDraftStorage(store)
+
     /** Одноразовый: после каждого обновления сервер выдаёт новый, старый перестаёт работать. */
     var refreshToken: String?
         get() = store.get(RefreshToken)

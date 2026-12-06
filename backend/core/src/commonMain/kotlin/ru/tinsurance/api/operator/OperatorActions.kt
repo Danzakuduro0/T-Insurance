@@ -28,3 +28,6 @@ data class ReviewResultRequest(val summary: String, val clientComment: String)
 
 @Serializable
 data class CancelClaimRequest(val reason: String, val clientComment: String)
+
+@Serializable
+data class ReopenClaimRequest(val reason: String, val operatorId: Long? = null)

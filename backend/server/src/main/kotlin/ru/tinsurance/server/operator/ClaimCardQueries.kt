@@ -88,13 +88,17 @@ object ClaimCardQueries {
         if (files.isEmpty()) return emptyList()
         val rows = FileRepository.rows(claimId)
         val similar = similarElsewhere(claimId, rows.values)
-        val analyses = ImageAnalysisRepository.latestByFile(files.map { it.id })
+        val ids = files.map { it.id }
+        val analyses = ImageAnalysisRepository.latestByFile(ids)
+        val qualityReviews = PhotoQualityReviews.latest(claimId, ids)
         return files.map { file ->
             OperatorFileDto(
                 file = file,
                 analysisStatus = rows.getValue(file.id)[ClaimFiles.analysisStatus],
                 analysis = analyses[file.id]?.toImageAnalysisDto(),
                 foundInOtherClaim = similar[file.id],
+                qualityReview = qualityReviews[file.id],
+                canReviewQuality = PhotoQualityReviews.canReview(rows.getValue(file.id)),
             )
         }
     }
