@@ -50,7 +50,7 @@ fun App(
     initialOperatorScreen: OperatorScreen? = null,
     initialAdminScreen: AdminScreen? = null,
     showDemo: Boolean = false,
-    browserOnline: Boolean? = null,
+    networkAvailable: Boolean? = null,
 ) {
     var role by rememberSaveable { mutableStateOf(when {
         showDemo -> "Demo"
@@ -64,7 +64,7 @@ fun App(
         "Demo" -> DemoLoginScreen { selected -> demoClient = selected == DemoRole.Client; role = selected.name }
         DemoRole.Admin.name -> AdminApp(initialAdminScreen ?: AdminScreen.Overview, onClient = ::client, onDemo = { role = "Demo" })
         DemoRole.Operator.name -> OperatorApp(initialOperatorScreen ?: OperatorScreen.Queue, onClient = ::client, onDemo = { role = "Demo" })
-        else -> ClientApp(showStatusBar, initialScreen, demoClient, browserOnline,
+        else -> ClientApp(showStatusBar, initialScreen, demoClient, networkAvailable,
             onOperator = { role = DemoRole.Operator.name }, onAdmin = { role = DemoRole.Admin.name }, onDemo = { role = "Demo" })
     }
 }
@@ -75,7 +75,7 @@ private fun ClientApp(
     showStatusBar: Boolean,
     initialScreen: ClientScreen,
     demo: Boolean,
-    browserOnline: Boolean?,
+    networkAvailable: Boolean?,
     onOperator: () -> Unit,
     onAdmin: () -> Unit,
     onDemo: () -> Unit,
@@ -92,9 +92,9 @@ private fun ClientApp(
         val demoDraft = remember { ClaimDraft() }
         val shownDraft = if (claimNumber == "ТС-10429") draft else demoDraft
         val inspection = LocalInspectionMode.current
-        val client = viewModel { ClientViewModel(initialOnline = browserOnline) }
-        LaunchedEffect(browserOnline) {
-            if (!inspection && !demo && browserOnline != null) client.onBrowserConnectivityChanged(browserOnline)
+        val client = viewModel { ClientViewModel(initialOnline = networkAvailable) }
+        LaunchedEffect(networkAvailable) {
+            if (!inspection && !demo && networkAvailable != null) client.onConnectivityChanged(networkAvailable)
         }
         // В @Preview нет backend: показываем пример списка без входа.
         val claims = if (inspection || demo) PreviewClaims else client.claims
@@ -130,8 +130,8 @@ private fun ClientApp(
                 }
             }
         }
-        LaunchedEffect(screen, client.user, browserOnline) {
-            if (inspection || demo || client.user == null || browserOnline == false) return@LaunchedEffect
+        LaunchedEffect(screen, client.user, networkAvailable) {
+            if (inspection || demo || client.user == null || networkAvailable == false) return@LaunchedEffect
             when (screen) {
                 ClientScreen.Claims -> { client.loadClaims(); client.refreshUnreadCount() }
                 ClientScreen.Notifications -> client.loadNotifications()

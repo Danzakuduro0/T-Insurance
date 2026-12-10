@@ -85,7 +85,7 @@ class ClientViewModel(
     private val api: MobileApiClient = MobileApiClient(),
     initialOnline: Boolean? = null,
 ) : ViewModel() {
-    private var browserOnline = initialOnline
+    private var networkAvailable = initialOnline
     private var editingDraft = false
     private var logoutJob: Job? = null
     private var connectionError by mutableStateOf(false)
@@ -100,7 +100,7 @@ class ClientViewModel(
         private set
 
     private fun restoreSession() {
-        if (browserOnline == false || !api.hasStoredSession || restoring || login.loading || user != null ||
+        if (networkAvailable == false || !api.hasStoredSession || restoring || login.loading || user != null ||
             logoutJob?.isActive == true) return
         restoring = true
         viewModelScope.launch {
@@ -122,10 +122,10 @@ class ClientViewModel(
         draftEditor.attach(value)
     }
 
-    fun onBrowserConnectivityChanged(online: Boolean) {
-        browserOnline = online
+    fun onConnectivityChanged(online: Boolean) {
+        networkAvailable = online
         connectionError = !online
-        draftEditor.setBrowserOnline(online)
+        draftEditor.setNetworkAvailable(online)
         if (online) restoreSession()
     }
 
@@ -348,7 +348,7 @@ class ClientViewModel(
     fun reloadClaim() = openClaim(claim.id)
 
     fun login(phone: String, password: String) {
-        if (login.loading || restoring || browserOnline == false) return
+        if (login.loading || restoring || networkAvailable == false) return
         if (phone.isBlank() || password.isBlank()) {
             login = LoginState(error = "Введите телефон и пароль")
             return
@@ -446,7 +446,7 @@ class ClientViewModel(
      * на списке обращений при новом уведомлении перезагружает список — у обращения сменился статус.
      */
     suspend fun pollNotifications(onNotifications: Boolean, onClaims: Boolean) {
-        if (user == null || browserOnline == false) return
+        if (user == null || networkAvailable == false) return
         try {
             val unread = unreadCount()
             connectionError = false

@@ -65,7 +65,7 @@ private fun WebPublicContent(fragment: String, navigate: (String) -> Unit) {
             initialOperatorScreen = operatorScreen,
             initialAdminScreen = adminScreen,
             showDemo = showDemo,
-            browserOnline = online,
+            networkAvailable = online,
         )
         return
     }
@@ -78,7 +78,7 @@ private fun WebPublicContent(fragment: String, navigate: (String) -> Unit) {
             ) {
                 TextButton(onClick = { navigate("staff") }) { Text("Вход для сотрудников") }
             }
-            Box(Modifier.weight(1f).fillMaxWidth()) { App(browserOnline = online) }
+            Box(Modifier.weight(1f).fillMaxWidth()) { App(networkAvailable = online) }
         }
     }
 }

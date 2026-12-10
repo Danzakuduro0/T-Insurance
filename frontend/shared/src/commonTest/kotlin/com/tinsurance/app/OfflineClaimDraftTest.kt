@@ -45,7 +45,7 @@ class OfflineClaimDraftTest {
         val first = client(store, server)
         first.login("89000000002", "pw")
         advanceUntilIdle()
-        first.onBrowserConnectivityChanged(false)
+        first.onConnectivityChanged(false)
         first.startNewClaim()
         first.chooseContract()
         first.saveContract {}
@@ -83,7 +83,7 @@ class OfflineClaimDraftTest {
         val reloaded = client(store, server, initialOnline = false)
         assertNull(reloaded.user)
         reloaded.updateForm { it.copy(policyId = 99) }
-        reloaded.onBrowserConnectivityChanged(true)
+        reloaded.onConnectivityChanged(true)
         advanceUntilIdle()
         assertEquals(2, server.creates.size)
         val requestId = assertNotNull(server.creates.first().clientRequestId)
@@ -93,16 +93,16 @@ class OfflineClaimDraftTest {
 
         reloaded.saveContract {}
         advanceUntilIdle()
-        reloaded.onBrowserConnectivityChanged(false)
+        reloaded.onConnectivityChanged(false)
         reloaded.updateForm { it.copy(text = it.text + ("description" to "Новое описание")) }
         server.losePatchResponse = true
-        reloaded.onBrowserConnectivityChanged(true)
+        reloaded.onConnectivityChanged(true)
         advanceUntilIdle()
         assertEquals("Новое описание", server.patches.single().description)
 
         val afterPatch = client(store, server, initialOnline = true)
         advanceUntilIdle()
-        afterPatch.onBrowserConnectivityChanged(true)
+        afterPatch.onConnectivityChanged(true)
         advanceUntilIdle()
         assertEquals(2, server.creates.size)
         assertEquals(1, server.patches.size)
@@ -115,12 +115,12 @@ class OfflineClaimDraftTest {
         val vm = client(MemoryStore(), server)
         vm.login("89000000002", "pw")
         advanceUntilIdle()
-        vm.onBrowserConnectivityChanged(false)
+        vm.onConnectivityChanged(false)
         vm.startNewClaim()
         vm.chooseContract()
         val response = CompletableDeferred<Unit>()
         server.createGate = response
-        vm.onBrowserConnectivityChanged(true)
+        vm.onConnectivityChanged(true)
         runCurrent()
         assertEquals(1, server.creates.size)
 
@@ -147,10 +147,10 @@ class OfflineClaimDraftTest {
         vm.saveContract {}
         advanceUntilIdle()
 
-        vm.onBrowserConnectivityChanged(false)
+        vm.onConnectivityChanged(false)
         vm.updateForm { it.copy(text = it.text + ("description" to "Локальный текст")) }
         server.claim = server.claim?.copy(status = ClaimStatus.NEEDS_INFO, submittedAt = Server.At)
-        vm.onBrowserConnectivityChanged(true)
+        vm.onConnectivityChanged(true)
         advanceUntilIdle()
         assertEquals(ClaimStatus.NEEDS_INFO, vm.claim.details?.status)
         assertTrue(server.patches.isEmpty())
@@ -164,12 +164,12 @@ class OfflineClaimDraftTest {
         val vm = client(store, server)
         vm.login("89000000002", "pw")
         advanceUntilIdle()
-        vm.onBrowserConnectivityChanged(false)
+        vm.onConnectivityChanged(false)
         vm.startNewClaim()
         vm.chooseContract()
         val response = CompletableDeferred<Unit>()
         server.createGate = response
-        vm.onBrowserConnectivityChanged(true)
+        vm.onConnectivityChanged(true)
         runCurrent()
         assertEquals(1, server.creates.size)
 
@@ -189,7 +189,7 @@ class OfflineClaimDraftTest {
         advanceUntilIdle()
         assertEquals(1L, SessionStorage(store).claimDrafts.read(2).single().form.policyId)
         server.userId = 2
-        vm.onBrowserConnectivityChanged(true)
+        vm.onConnectivityChanged(true)
         vm.login("89000000002", "pw")
         advanceUntilIdle()
         assertEquals(1L, vm.draft.form.policyId)

@@ -33,7 +33,7 @@ internal class ClaimDraftEditor(
     var offline by mutableStateOf(initialOnline == false)
         private set
 
-    private var browserOnline = initialOnline
+    private var networkAvailable = initialOnline
     private var owner: UserDto? = null
     private var active by mutableStateOf<StoredClaimDraft?>(null)
     private var retryPending = false
@@ -59,7 +59,7 @@ internal class ClaimDraftEditor(
         state = state.copy(form = saved.form)
         recoveredScreen = saved.screen
         retryPending = saved.pending
-        if (browserOnline == true) retry()
+        if (networkAvailable == true) retry()
     }
 
     fun acknowledgeRecovery() {
@@ -86,7 +86,7 @@ internal class ClaimDraftEditor(
         state = DraftState(eventTypes = state.eventTypes, form = draft.form, loading = saved == null && !offline)
         retryPending = draft.pending
         loadPending = claimId
-        if (browserOnline == false) {
+        if (networkAvailable == false) {
             if (saved == null) state = state.copy(error = "Подключитесь к сети, чтобы открыть черновик")
             return
         }
@@ -132,7 +132,7 @@ internal class ClaimDraftEditor(
             state = state.copy(error = "Выберите договор и что случилось")
             return
         }
-        if (offline && browserOnline == false) {
+        if (offline && networkAvailable == false) {
             rememberDraft(draft.copy(eventStep = true, pending = true))
             retryPending = true
             onSaved()
@@ -151,15 +151,15 @@ internal class ClaimDraftEditor(
             state = state.copy(errors = errors)
             return
         }
-        if (browserOnline == false) {
+        if (networkAvailable == false) {
             state = state.copy(error = "Черновик сохранён. Подключитесь к сети, чтобы добавить материалы.")
             return
         }
         save(includeEvent = true, onSaved)
     }
 
-    fun setBrowserOnline(online: Boolean) {
-        browserOnline = online
+    fun setNetworkAvailable(online: Boolean) {
+        networkAvailable = online
         offline = !online
         retryPending = true
         if (online) {
@@ -171,11 +171,11 @@ internal class ClaimDraftEditor(
     fun retry() {
         val draft = active ?: return
         val toLoad = loadPending
-        if (toLoad != null && browserOnline != false && openJob?.isActive != true) {
+        if (toLoad != null && networkAvailable != false && openJob?.isActive != true) {
             open(toLoad)
             return
         }
-        if (browserOnline == false || !retryPending || !draft.pending || !draft.form.hasContract ||
+        if (networkAvailable == false || !retryPending || !draft.pending || !draft.form.hasContract ||
             saveJob?.isActive == true || syncJob?.isActive == true) return
         syncJob = scope.launch {
             try {
@@ -233,7 +233,7 @@ internal class ClaimDraftEditor(
         val pending = current.form != form || (!includeEvent && draft.eventStep && draft.pending)
         rememberDraft(current.copy(pending = pending))
         onDetails(saved)
-        offline = browserOnline == false
+        offline = networkAvailable == false
         retryPending = retryPending && pending
         state = state.copy(error = null)
         true
@@ -274,7 +274,7 @@ internal class ClaimDraftEditor(
     }
 
     private fun loadEventTypes() {
-        if (browserOnline == false || state.eventTypes.isNotEmpty() || typesJob?.isActive == true) return
+        if (networkAvailable == false || state.eventTypes.isNotEmpty() || typesJob?.isActive == true) return
         typesJob = scope.launch {
             try {
                 state = state.copy(eventTypes = api.eventTypes())
