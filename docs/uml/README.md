@@ -36,3 +36,54 @@
 4. **AUTO / STANDARD.** В правилах маршрутизации — AUTO, в фильтре очереди бэкенда — STANDARD. На диаграмме 10 указаны оба.
 5. **Схема БД.** SQL в разделе 3.4 (UUID, documents, ml_results) расходится с описанием бэкенда (bigint, claim_files, image_analyses, claim_decisions). ER построена по описанию бэкенда; служебные поля `background_jobs` помечены «уточнить по миграциям Flyway».
 6. **Пути, которых нет в документации:** вход и обновление токена, запрос метрик, изменение приоритета, отмена клиентом. На диаграммах 15 и 16 они описаны словами, без URL. Пути `/cancel`, `/reopen`, `/acquire`, `/release`, `/reassign` в префиксе `/api/operator` выведены по образцу start-review / request-info / complete.
+
+## Визуализация диаграмм
+
+### 01. Use Case (`1_context/01_use_case`)
+![01_use_case](./1_context/01_use_case.svg)
+
+### 02. Архитектурный контекст (`1_context/02_architecture`)
+![02_architecture](./1_context/02_architecture.svg)
+
+### 03. Статусы обращения (`2_model/03_state_claim`)
+![03_state_claim](./2_model/03_state_claim.svg)
+
+### 04. ER-модель базы данных (`2_model/04_er_model`)
+![04_er_model](./2_model/04_er_model.svg)
+
+### 05. Создание и отправка обращения (`3_client_flows/05_seq_create_submit`)
+![05_seq_create_submit](./3_client_flows/05_seq_create_submit.svg)
+
+### 06. Загрузка файлов (`3_client_flows/06_seq_upload_file`)
+![06_seq_upload_file](./3_client_flows/06_seq_upload_file.svg)
+
+### 07. Запрос уточнений и ответ клиента (`3_client_flows/07_seq_needs_info_cycle`)
+![07_seq_needs_info_cycle](./3_client_flows/07_seq_needs_info_cycle.svg)
+
+### 08. Временная шкала и уведомления (`3_client_flows/08_seq_timeline_notifications`)
+![08_seq_timeline_notifications](./3_client_flows/08_seq_timeline_notifications.svg)
+
+### 09. ML-анализ изображений (`4_auto_processing/09_seq_ml_analysis`)
+![09_seq_ml_analysis](./4_auto_processing/09_seq_ml_analysis.svg)
+
+### 10. Правила маршрутизации (`4_auto_processing/10_activity_routing`)
+![10_activity_routing](./4_auto_processing/10_activity_routing.svg)
+
+### 11. Таймауты и контроль SLA (`4_auto_processing/11_seq_timeouts_sla`)
+![11_seq_timeouts_sla](./4_auto_processing/11_seq_timeouts_sla.svg)
+
+### 12. Очередь и захват обращения (`5_operator_admin/12_seq_queue_acquire`)
+![12_seq_queue_acquire](./5_operator_admin/12_seq_queue_acquire.svg)
+
+### 13. Переопределение результата ML (`5_operator_admin/13_seq_ml_override`)
+![13_seq_ml_override](./5_operator_admin/13_seq_ml_override.svg)
+
+### 14. Завершение, отмена и повторное открытие (`5_operator_admin/14_seq_complete_cancel_reopen`)
+![14_seq_complete_cancel_reopen](./5_operator_admin/14_seq_complete_cancel_reopen.svg)
+
+### 15. Метрики, переназначение и приоритет (`5_operator_admin/15_seq_admin_reassign_priority`)
+![15_seq_admin_reassign_priority](./5_operator_admin/15_seq_admin_reassign_priority.svg)
+
+### 16. Аутентификация и токены (`6_security/16_seq_auth`)
+![16_seq_auth](./6_security/16_seq_auth.svg)
+
