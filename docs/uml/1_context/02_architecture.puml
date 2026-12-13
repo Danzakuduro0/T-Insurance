@@ -32,7 +32,7 @@ node "Docker Compose" as DOCKER {
   }
 
   database "PostgreSQL 16\nclaims, claim_files, users,\naudit_log, background_jobs, …" as DB
-  storage "Диск сервера\n(S3 — позже)" as DISK
+  storage "Диск сервера" as DISK
 }
 
 C --> MOB
