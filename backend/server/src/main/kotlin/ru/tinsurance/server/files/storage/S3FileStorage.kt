@@ -4,15 +4,18 @@ import ru.tinsurance.server.files.FileStorage
 import ru.tinsurance.server.files.requireValidStorageKey
 import software.amazon.awssdk.core.exception.SdkException
 import software.amazon.awssdk.core.sync.RequestBody
-import software.amazon.awssdk.services.s3.S3Client
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException
 import software.amazon.awssdk.services.s3.model.S3Exception
 import java.io.IOException
 import java.io.InputStream
+import java.net.URI
 import java.nio.file.NoSuchFileException
+import java.time.Duration
 
-class S3FileStorage private constructor(private val client: S3Client, private val bucket: String) : FileStorage {
-    constructor(config: S3Config) : this(S3ClientFactory.create(config), config.bucket)
+class S3FileStorage(config: S3Config) : FileStorage {
+    private val bucket = config.bucket
+    private val client = S3ClientFactory.create(config)
+    private val presigner = S3ClientFactory.presigner(config)
 
     override fun put(key: String, content: ByteArray) = execute("PUT", key) {
         val body = RequestBody.fromContentProvider({ content.inputStream() }, content.size.toLong(), "application/octet-stream")
@@ -33,7 +36,20 @@ class S3FileStorage private constructor(private val client: S3Client, private va
         Unit
     }
 
-    override fun close() = client.close()
+    override fun presignRead(key: String): URI = execute("PRESIGN", key) {
+        presigner.presignGetObject { request ->
+            request.signatureDuration(Duration.ofMinutes(2))
+                .getObjectRequest { it.bucket(bucket).key(key) }
+        }.url().toURI()
+    }
+
+    override fun close() {
+        try {
+            presigner.close()
+        } finally {
+            client.close()
+        }
+    }
 
     private fun <T> execute(operation: String, key: String, action: () -> T): T {
         requireValidStorageKey(key)

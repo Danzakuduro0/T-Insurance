@@ -12,6 +12,7 @@ import ru.tinsurance.api.mobile.TimelineEvent
 import ru.tinsurance.api.operator.*
 import ru.tinsurance.server.demo.DemoData
 import ru.tinsurance.server.files.StubS3Bucket
+import java.net.URI
 import kotlin.test.*
 
 class WebWorkflowTest {
@@ -38,10 +39,20 @@ class WebWorkflowTest {
                 val content = http.get(OperatorApi.CLAIM_FILE_CONTENT.path(claimId, "fileId" to material.id)) {
                     bearerAuth(operator.accessToken)
                 }
-                val storageKey = ml.requests.first { it["document_id"]?.jsonPrimitive?.content == material.id.toString() }
-                    .getValue("storage_key").jsonPrimitive.content
+                val mlRequest = ml.requests.first { it["document_id"]?.jsonPrimitive?.content == material.id.toString() }
+                val storageKey = mlRequest.getValue("storage_key").jsonPrimitive.content
+                val imageUrl = URI(mlRequest.getValue("image_url").jsonPrimitive.content)
+                assertEquals("/test-bucket/$storageKey", imageUrl.path)
+                assertTrue(imageUrl.rawQuery.contains("X-Amz-Signature="))
+                assertTrue(imageUrl.rawQuery.contains("X-Amz-Expires=120"))
+                val storedBytes = bucket.objects.getValue(storageKey)
+                val mlImage = imageUrl.toURL().openConnection().apply {
+                    connectTimeout = 2_000
+                    readTimeout = 2_000
+                }.getInputStream().use { it.readBytes() }
+                assertContentEquals(storedBytes, mlImage)
                 assertEquals(HttpStatusCode.OK, content.status)
-                assertContentEquals(bucket.objects.getValue(storageKey), content.readRawBytes())
+                assertContentEquals(storedBytes, content.readRawBytes())
 
                 assertEquals(HttpStatusCode.Forbidden, http.get(OperatorApi.DASHBOARD) { bearerAuth(operator.accessToken) }.status)
                 assertEquals(HttpStatusCode.OK, http.get(OperatorApi.DASHBOARD) { bearerAuth(administrator.accessToken) }.status)

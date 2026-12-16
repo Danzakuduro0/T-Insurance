@@ -88,6 +88,7 @@ class AppContainer(
 
     /** Без ML_URL — локальная проверка качества, вид повреждения не определяется. */
     private fun imageAnalyzer(): ImageAnalyzer =
-        analysisConfig.mlUrl?.let { HttpImageAnalyzer(it, analysisConfig.timeout, analysisConfig.modelVersion) }
-            ?: LocalImageAnalyzer(storage)
+        analysisConfig.mlUrl?.let {
+            HttpImageAnalyzer(it, analysisConfig.timeout, analysisConfig.modelVersion, storage::presignRead)
+        } ?: LocalImageAnalyzer(storage)
 }
