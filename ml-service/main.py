@@ -1,11 +1,10 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
 from pydantic import BaseModel, ConfigDict
 from typing import List, Optional
 import time
 import cv2
 import numpy as np
 import os
-import io
 import json
 import logging
 
@@ -14,11 +13,14 @@ import torch.nn.functional as F
 from torchvision import transforms, models
 from PIL import Image
 
+from image_source import load_image
+
 # === ЛОГИРОВАНИЕ ===
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 # === КОНФИГУРАЦИЯ МОДЕЛИ ===
+MODEL_VERSION = "resnet18-cardd-v1"
 MODEL_PATH = os.getenv("MODEL_PATH", "best_model.pth")
 CLASS_MAP_PATH = os.getenv("CLASS_MAP_PATH", "class_mapping.json")
 CONFIDENCE_THRESHOLD = float(os.getenv("CONFIDENCE_THRESHOLD", "0.65"))
@@ -46,6 +48,7 @@ class AnalyzeRequest(BaseModel):
     model_version: str
     document_type: str
     event_type: Optional[str] = None
+    image_url: Optional[str] = None
 
 class QualityResult(BaseModel):
     score: float
@@ -86,7 +89,7 @@ def load_model():
     
     model = models.resnet18()
     model.fc = torch.nn.Linear(model.fc.in_features, num_classes)
-    model.load_state_dict(torch.load(MODEL_PATH, map_location=DEVICE))
+    model.load_state_dict(torch.load(MODEL_PATH, map_location=DEVICE, weights_only=True))
     model = model.to(DEVICE)
     model.eval()
     logger.info(f"Модель загружена на {DEVICE} ({num_classes} класса)")
@@ -96,13 +99,7 @@ def startup_event():
     load_model()
 
 # --- Логика проверки качества (ТЗ Раздел 6.3) ---
-def check_quality(image_path: str) -> QualityResult:
-    if not os.path.exists(image_path):
-        raise HTTPException(status_code=404, detail="Image not found")
-    img = cv2.imread(image_path)
-    if img is None:
-        raise HTTPException(status_code=422, detail="Cannot decode image")
-    
+def check_quality(img: np.ndarray) -> QualityResult:
     issues = []
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     
@@ -136,11 +133,11 @@ def check_quality(image_path: str) -> QualityResult:
     )
 
 # --- Классификация повреждений ---
-def classify_damage(image_path: str) -> Optional[DamageResult]:
+def classify_damage(img: np.ndarray) -> Optional[DamageResult]:
     if model is None:
         return None
         
-    image = Image.open(image_path).convert('RGB')
+    image = Image.fromarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
     input_tensor = transform(image).unsqueeze(0).to(DEVICE)
     
     with torch.no_grad():
@@ -166,6 +163,7 @@ def classify_damage(image_path: str) -> Optional[DamageResult]:
 def health_check():
     return {
         "status": "UP", 
+        "model_version": MODEL_VERSION,
         "model_loaded": model is not None,
         "device": str(DEVICE),
         "threshold": CONFIDENCE_THRESHOLD
@@ -173,30 +171,17 @@ def health_check():
 
 @app.post("/analyze", response_model=AnalyzeResponse)
 def analyze_image(request: AnalyzeRequest):
-    start_time = time.time()
-    
-    # Определяем путь к файлу
-    if os.path.exists("/data/files"):
-        file_path = os.path.join("/data/files", request.storage_key)
-    else:
-        filename = os.path.basename(request.storage_key)
-        file_path = os.path.join("./test_images", filename)
-        
-    # 1. Проверка качества
-    quality = check_quality(file_path)
-    
-    # 2. Классификация
-    damage = None
-    if quality.acceptable:
-        damage = classify_damage(file_path)
-        
-    processing_ms = int((time.time() - start_time) * 1000)
-    
+    start_time = time.monotonic()
+    image = load_image(request.storage_key, request.image_url)
+    quality = check_quality(image)
+    damage = classify_damage(image) if quality.acceptable else None
+    processing_ms = int((time.monotonic() - start_time) * 1000)
+
     return AnalyzeResponse(
         document_id=request.document_id,
         quality=quality,
         damage=damage,
-        model_version="resnet18-cardd-v1",
+        model_version=MODEL_VERSION,
         processing_ms=processing_ms
     )
 

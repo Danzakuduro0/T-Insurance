@@ -13,14 +13,12 @@ WORKDIR /app
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install torch==2.1.1 torchvision==0.16.1 --index-url https://download.pytorch.org/whl/cpu
 
-# 2. Остальные зависимости через зеркало (если меняются только они, torch берётся из кэша)
-# torch и torchvision убраны из requirements.txt
 COPY requirements.txt .
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install -i https://mirrors.aliyun.com/pypi/simple/ -r requirements.txt
+    pip install --timeout 90 --retries 5 -r requirements.txt
 
 # Код + модель + маппинг
-COPY main.py .
+COPY main.py image_source.py ./
 COPY class_mapping.json .
 COPY best_model.pth .
 

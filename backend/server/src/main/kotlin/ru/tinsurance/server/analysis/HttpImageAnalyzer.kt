@@ -12,22 +12,30 @@ import java.time.Duration
 
 /**
  * Клиент ML Image Service: POST {mlUrl}/analyze (раздел 6.2 требований).
- * Сервис читает файл сам по storage_key.
+ * Сервис читает файл из общего тома или по подписанной ссылке S3.
  * Ошибки делятся на «повторить позже» (недоступен, перегружен, нет ответа за 10 с) и «повтор не поможет».
  */
 class HttpImageAnalyzer(
     baseUrl: String,
     private val timeout: Duration,
     private val modelVersion: String,
+    private val presignRead: (String) -> URI?,
 ) : ImageAnalyzer {
     private val endpoint = URI(baseUrl.trimEnd('/') + "/analyze")
-    private val client = HttpClient.newBuilder().connectTimeout(timeout).build()
+    private val client = HttpClient.newBuilder()
+        .connectTimeout(timeout)
+        .apply {
+            if (endpoint.scheme.equals("http", ignoreCase = true)) version(HttpClient.Version.HTTP_1_1)
+        }
+        .build()
 
     override suspend fun analyze(request: AnalysisRequest): AnalysisResult {
+        val imageUrl = presignRead(request.storageKey)
         val body = buildJsonObject {
             put("document_id", request.fileId.toString())
             put("claim_id", request.claimId.toString())
             put("storage_key", request.storageKey)
+            imageUrl?.let { put("image_url", it.toASCIIString()) }
             put("model_version", modelVersion)
             put("document_type", request.documentType)
             request.eventType?.let { put("event_type", it) }
@@ -54,7 +62,10 @@ class HttpImageAnalyzer(
             status == 422 && json != null && MlResponse.hasQuality(json) -> MlResponse.parse(json)
             status == 429 || status == 503 || status >= 500 ->
                 throw AnalyzerUnavailableException("ML-сервис ответил $status")
-            else -> throw AnalyzerRejectedException("ML-сервис ответил $status: ${response.body().take(300)}")
+            else -> {
+                val detail = if (imageUrl == null) ": ${response.body().take(300)}" else ""
+                throw AnalyzerRejectedException("ML-сервис ответил $status$detail")
+            }
         }
     }
 }
