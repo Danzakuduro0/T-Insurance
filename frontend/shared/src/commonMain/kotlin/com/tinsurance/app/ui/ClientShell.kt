@@ -47,6 +47,7 @@ internal fun ClientFrame(
     selectedTab: ClientScreen,
     onSelectTab: (ClientScreen) -> Unit,
     signedOut: @Composable () -> Unit,
+    header: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.(ClientScreen) -> Unit,
 ) {
     BoxWithConstraints(
@@ -71,6 +72,7 @@ internal fun ClientFrame(
                     .clip(RoundedCornerShape(if (showStatusBar) 29.dp else 0.dp))
                     .background(Color.White)
             ) {
+                header?.invoke()
                 if (showStatusBar) PreviewStatusBar()
                 if (offline) {
                     Caption(

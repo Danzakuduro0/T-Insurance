@@ -72,22 +72,27 @@ fun App(
         demoClient = false
         role = DemoRole.Client.name
     }
+    val entries = LocalEntryScreens.current
+    val returnToClient = entries?.exitDemo ?: ::client
     ScreenTransition(role, Modifier.fillMaxSize(), exit = ExitTransition.None) { displayedRole ->
         when (displayedRole) {
-            "Demo" -> DemoLoginScreen { selected ->
-                demoClient = selected == DemoRole.Client
-                role = selected.name
+            "Demo" -> {
+                val open: (DemoRole) -> Unit = { selected ->
+                    demoClient = selected == DemoRole.Client
+                    role = selected.name
+                }
+                if (entries == null) DemoLoginScreen(open) else entries.demo(returnToClient, open)
             }
             DemoRole.Admin.name ->
                 AdminApp(
                     initialScreen = if (switched) AdminScreen.Overview else initialAdminScreen ?: AdminScreen.Overview,
-                    state = adminDemo, onClient = ::client, onDemo = { role = "Demo" },
+                    state = adminDemo, onClient = returnToClient, onDemo = { role = "Demo" },
                     onSwitchDemoRole = { switchDemoRole(DemoRole.Operator) },
                 )
             DemoRole.Operator.name ->
                 OperatorApp(
                     initialScreen = if (switched) OperatorScreen.Queue else initialOperatorScreen ?: OperatorScreen.Queue,
-                    state = operatorDemo, onClient = ::client, onDemo = { role = "Demo" },
+                    state = operatorDemo, onClient = returnToClient, onDemo = { role = "Demo" },
                     onSwitchDemoRole = { switchDemoRole(DemoRole.Admin) },
                 )
             else ->
@@ -407,7 +412,14 @@ private fun ClientApp(
             }
             else -> ClientScreen.Claims
         }
+        val entries = LocalEntryScreens.current
+        // Форма входа в браузере занимает всё окно, а кабинет ограничен шириной ClientFrame.
+        if (entries != null && profile == null && !client.restoring) {
+            entries.login(client.login, client::login)
+            return@InsuranceTheme
+        }
         ClientFrame(
+            header = entries?.clientHeader?.takeIf { realForm },
             showStatusBar = showStatusBar,
             offline = !previewMode && client.offline,
             screen = screen.takeIf { profile != null },
