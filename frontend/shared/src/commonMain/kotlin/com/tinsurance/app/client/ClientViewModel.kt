@@ -8,14 +8,11 @@ import androidx.lifecycle.viewModelScope
 import com.tinsurance.app.data.ApiException
 import com.tinsurance.app.data.MobileApiClient
 import com.tinsurance.app.data.normalizePhone
-import kotlin.uuid.ExperimentalUuidApi
-import kotlin.uuid.Uuid
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import ru.tinsurance.api.ClaimField
 import ru.tinsurance.api.ClaimStatus
 import ru.tinsurance.api.InfoRequestItemDto
 import ru.tinsurance.api.PolicyDto
@@ -23,11 +20,9 @@ import ru.tinsurance.api.UserDto
 import ru.tinsurance.api.mobile.ClaimDetails
 import ru.tinsurance.api.mobile.ClaimListItem
 import ru.tinsurance.api.mobile.CompletenessDto
-import ru.tinsurance.api.mobile.CreateClaimRequest
 import ru.tinsurance.api.mobile.EventTypeDto
 import ru.tinsurance.api.mobile.NotificationDto
 import ru.tinsurance.api.mobile.TimelineEvent
-import ru.tinsurance.api.mobile.UpdateClaimRequest
 
 data class LoginState(val loading: Boolean = false, val error: String? = null)
 
@@ -91,7 +86,14 @@ data class ReviewState(
 
 // ReplyState, UploadedFile, isTextField и fieldsUpdate — в ReplyState.kt.
 
-class ClientViewModel(private val api: MobileApiClient = MobileApiClient()) : ViewModel() {
+class ClientViewModel(
+    private val api: MobileApiClient = MobileApiClient(),
+    initialOnline: Boolean? = null,
+) : ViewModel() {
+    private var networkAvailable = initialOnline
+    private var editingDraft = false
+    private var logoutJob: Job? = null
+    private var connectionError by mutableStateOf(false)
     var user by mutableStateOf<UserDto?>(null)
         private set
 
@@ -99,25 +101,42 @@ class ClientViewModel(private val api: MobileApiClient = MobileApiClient()) : Vi
         private set
 
     /** Идёт вход по сохранённой сессии: вместо формы входа показываем ожидание. */
-    var restoring by mutableStateOf(api.hasStoredSession)
+    var restoring by mutableStateOf(false)
         private set
 
-    init {
-        if (restoring) restoreSession()
-    }
-
     private fun restoreSession() {
+        if (networkAvailable == false || !api.hasStoredSession || restoring || login.loading || user != null ||
+            logoutJob?.isActive == true) return
+        restoring = true
         viewModelScope.launch {
             try {
-                // null — сохранённый вход больше не действует: покажем обычную форму.
-                user = api.restore()
-            } catch (e: ApiException) {
-                // Нет связи: сохранённый вход остаётся, после перезапуска попробуем снова.
-                login = LoginState(error = e.message)
+                updateSignedInUser(api.restore())
+                login = LoginState()
+            } catch (error: ApiException) {
+                connectionError = error.status == 0
+                login = LoginState(error = error.message)
             } finally {
                 restoring = false
             }
         }
+    }
+
+    private fun updateSignedInUser(value: UserDto?) {
+        editingDraft = value != null
+        user = value
+        draftEditor.attach(value)
+    }
+
+    fun onConnectivityChanged(online: Boolean) {
+        networkAvailable = online
+        connectionError = !online
+        draftEditor.setNetworkAvailable(online)
+        if (online) restoreSession()
+    }
+
+    fun retryDraft() {
+        if (user == null && connectionError) restoreSession()
+        draftEditor.retry()
     }
 
     var claims by mutableStateOf(ClaimsState())
@@ -203,87 +222,42 @@ class ClientViewModel(private val api: MobileApiClient = MobileApiClient()) : Vi
         reply = ReplyState()
     }
 
-    // ---- Новое обращение: экраны 02–04 ----
+    private val draftEditor = ClaimDraftEditor(api, viewModelScope, initialOnline, onDetails = { details ->
+        connectionError = false
+        if (editingDraft) claim = claim.copy(id = details.id, loading = false, details = details)
+    }, onError = ::checkSession)
 
-    var draft by mutableStateOf(DraftState())
-        private set
+    val draft get() = draftEditor.state
+    val offline get() = connectionError || draftEditor.offline
+    val recoveredDraftScreen get() = draftEditor.recoveredScreen
+    val localDraftScreen get() = draftEditor.localScreen
 
-    /** UUID нового черновика: повтор «Продолжить» при плохой связи не создаст второй. */
-    private var draftRequestId: String? = null
+    fun acknowledgeDraftRecovery() = draftEditor.acknowledgeRecovery()
 
-    @OptIn(ExperimentalUuidApi::class)
-    fun startNewClaim() {
+    fun resumeLocalDraft() {
         openClaim(null)
-        reply = ReplyState()
-        draftRequestId = Uuid.random().toString()
-        draft =
-            DraftState(
-                eventTypes = draft.eventTypes,
-                form =
-                    ClaimForm(
-                        policyId = policies.items.singleOrNull()?.id,
-                        text = user?.phone?.let { mapOf(ClaimField.CONTACT_PHONE.apiName to it) }.orEmpty(),
-                    ),
-            )
-        loadEventTypes()
+        editingDraft = true
     }
 
-    /** Продолжение черновика из списка «Черновики». */
+    fun startNewClaim() {
+        resumeLocalDraft()
+        reply = ReplyState()
+        draftEditor.startNew(policies.items.singleOrNull()?.id)
+    }
+
     fun openDraft(id: Long) {
+        claimJob?.cancel()
+        claim = ClaimState(id = id)
         reply = ReplyState()
-        draftRequestId = null
-        draft = DraftState(eventTypes = draft.eventTypes, loading = true)
-        openClaim(id)
-        loadEventTypes()
-        viewModelScope.launch {
-            try {
-                val details = api.claim(id)
-                draft = draft.copy(loading = false, form = details.toForm(user?.phone))
-            } catch (e: ApiException) {
-                checkSession(e)
-                draft = draft.copy(loading = false, error = e.message)
-            }
-        }
+        editingDraft = true
+        draftEditor.open(id)
     }
 
-    fun updateForm(change: (ClaimForm) -> ClaimForm) {
-        draft = draft.copy(form = change(draft.form), errors = emptyMap(), error = null)
-    }
+    fun updateForm(change: (ClaimForm) -> ClaimForm) = draftEditor.update(change)
 
-    /** Экран 02: создаём черновик или меняем у него полис и тип события. */
-    fun saveContract(onSaved: () -> Unit) {
-        val form = draft.form
-        if (form.policyId == null || form.eventType == null) {
-            draft = draft.copy(error = "Выберите договор и что случилось")
-            return
-        }
-        persist(onSaved) { claimId ->
-            if (claimId == null)
-                api.createClaim(
-                    CreateClaimRequest(
-                        policyId = form.policyId,
-                        eventType = form.eventType,
-                        contactPhone = form.text[ClaimField.CONTACT_PHONE.apiName],
-                        clientRequestId = draftRequestId,
-                    )
-                )
-            else api.updateClaim(claimId, UpdateClaimRequest(policyId = form.policyId, eventType = form.eventType))
-        }
-    }
+    fun saveContract(onSaved: () -> Unit) = draftEditor.saveContract(onSaved)
 
-    /** Экран 03: проверяем поля у себя и сохраняем всё одним PATCH. */
-    fun saveEvent(onSaved: () -> Unit) {
-        val type = draft.selectedType
-        val errors = validateForm(draft.form, type)
-        if (errors.isNotEmpty()) {
-            draft = draft.copy(errors = errors)
-            return
-        }
-        val name = user?.fullName ?: "Заявитель"
-        persist(onSaved) { claimId ->
-            api.updateClaim(claimId ?: return@persist null, draft.form.toUpdate(type, name, user?.phone))
-        }
-    }
+    fun saveEvent(onSaved: () -> Unit) = draftEditor.saveEvent(onSaved)
 
     /** Экран 04: лишний файл в черновике удаляется (на сервере помечается DELETED). */
     fun deleteDraftFile(fileId: Long) {
@@ -336,7 +310,7 @@ class ClientViewModel(private val api: MobileApiClient = MobileApiClient()) : Vi
             try {
                 api.submit(claimId)
                 review = ReviewState()
-                draft = DraftState(eventTypes = draft.eventTypes)
+                draftEditor.submitted(claimId)
                 reply = ReplyState()
                 // Экран 07 показывает номер, новый статус и первые шаги истории.
                 openClaim(claimId)
@@ -344,35 +318,6 @@ class ClientViewModel(private val api: MobileApiClient = MobileApiClient()) : Vi
             } catch (e: ApiException) {
                 checkSession(e)
                 review = review.copy(sending = false, error = e.message)
-            }
-        }
-    }
-
-    private fun persist(onSaved: () -> Unit, save: suspend (claimId: Long?) -> ClaimDetails?) {
-        if (draft.saving) return
-        draft = draft.copy(saving = true, error = null)
-        viewModelScope.launch {
-            try {
-                val saved = save(claim.id)
-                if (saved != null) claim = claim.copy(id = saved.id, loading = false, details = saved)
-                draft = draft.copy(saving = false)
-                onSaved()
-            } catch (e: ApiException) {
-                checkSession(e)
-                draft = draft.copy(saving = false, error = e.message)
-            }
-        }
-    }
-
-    private fun loadEventTypes() {
-        if (draft.eventTypes.isNotEmpty()) return
-        viewModelScope.launch {
-            try {
-                val types = api.eventTypes()
-                draft = draft.copy(eventTypes = types)
-            } catch (e: ApiException) {
-                checkSession(e)
-                draft = draft.copy(error = e.message)
             }
         }
     }
@@ -391,6 +336,7 @@ class ClientViewModel(private val api: MobileApiClient = MobileApiClient()) : Vi
 
     /** null — демо-сценарий макета (например, после отправки локального черновика). */
     fun openClaim(id: Long?) {
+        editingDraft = false
         claimJob?.cancel()
         claim = ClaimState(id = id, loading = id != null)
         if (id == null) return
@@ -413,17 +359,19 @@ class ClientViewModel(private val api: MobileApiClient = MobileApiClient()) : Vi
     fun reloadClaim() = openClaim(claim.id)
 
     fun login(phone: String, password: String) {
-        if (login.loading) return
+        if (login.loading || restoring || networkAvailable == false) return
         if (phone.isBlank() || password.isBlank()) {
             login = LoginState(error = "Введите телефон и пароль")
             return
         }
         login = LoginState(loading = true)
         viewModelScope.launch {
+            logoutJob?.join()
             login =
                 try {
                     // Данные загрузятся при открытии нужного экрана.
-                    user = api.login(normalizePhone(phone), password)
+                    updateSignedInUser(api.login(normalizePhone(phone), password))
+                    connectionError = false
                     LoginState()
                 } catch (e: ApiException) {
                     LoginState(error = e.message)
@@ -432,11 +380,10 @@ class ClientViewModel(private val api: MobileApiClient = MobileApiClient()) : Vi
     }
 
     fun logout() {
-        viewModelScope.launch { api.logout() }
-        user = null
+        updateSignedInUser(null)
+        logoutJob = viewModelScope.launch { api.logout() }
         clearClientLists()
         notifications = NotificationsState()
-        draft = DraftState()
         review = ReviewState()
         openClaim(null)
     }
@@ -448,8 +395,8 @@ class ClientViewModel(private val api: MobileApiClient = MobileApiClient()) : Vi
             try {
                 claims = ClaimsState(claims = api.claims())
             } catch (e: ApiException) {
-                if (e.unauthorized) checkSession(e)
-                else claims = claims.copy(loading = false, error = e.message)
+                checkSession(e)
+                if (!e.unauthorized) claims = claims.copy(loading = false, error = e.message)
             }
         }
     }
@@ -461,8 +408,8 @@ class ClientViewModel(private val api: MobileApiClient = MobileApiClient()) : Vi
             try {
                 policies = PoliciesState(items = api.policies(), loading = false)
             } catch (e: ApiException) {
-                if (e.unauthorized) checkSession(e)
-                else policies = policies.copy(loading = false, error = e.message)
+                checkSession(e)
+                if (!e.unauthorized) policies = policies.copy(loading = false, error = e.message)
             }
         }
     }
@@ -517,9 +464,10 @@ class ClientViewModel(private val api: MobileApiClient = MobileApiClient()) : Vi
      * на списке обращений при новом уведомлении перезагружает список — у обращения сменился статус.
      */
     suspend fun pollNotifications(onNotifications: Boolean, onClaims: Boolean) {
-        if (user == null) return
+        if (user == null || networkAvailable == false) return
         try {
             val unread = unreadCount()
+            connectionError = false
             val grew = unread > notifications.unreadCount
             if (onNotifications && !notifications.loading) {
                 val page = api.notifications()
@@ -575,9 +523,12 @@ class ClientViewModel(private val api: MobileApiClient = MobileApiClient()) : Vi
         api.notifications(limit = MaxUnreadShown, unreadOnly = true).items.size
 
     private fun checkSession(e: ApiException) {
+        if (e.status == 0) connectionError = true
         if (e.unauthorized) {
-            user = null
+            updateSignedInUser(null)
             clearClientLists()
+            notifications = NotificationsState()
+            openClaim(null)
             login = LoginState(error = e.message)
         }
     }
@@ -587,6 +538,10 @@ class ClientViewModel(private val api: MobileApiClient = MobileApiClient()) : Vi
         policiesJob?.cancel()
         claims = ClaimsState()
         policies = PoliciesState()
+    }
+
+    init {
+        restoreSession()
     }
 }
 

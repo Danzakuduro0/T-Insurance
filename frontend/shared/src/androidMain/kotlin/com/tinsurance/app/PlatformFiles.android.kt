@@ -24,7 +24,7 @@ actual fun rememberPhotoCapture(
 }
 
 @Composable
-actual fun rememberPdfDownload(onError: (String) -> Unit): (String, ByteArray) -> Unit {
+internal actual fun rememberPlatformFileDownload(onError: (String) -> Unit): (String, String, ByteArray) -> Unit {
     val scope = rememberCoroutineScope()
     var pendingBytes by remember { mutableStateOf(ByteArray(0)) }
     val saver =
@@ -46,11 +46,17 @@ actual fun rememberPdfDownload(onError: (String) -> Unit): (String, ByteArray) -
                 }
             },
         )
-    return { name, bytes ->
+    return { name, _, bytes ->
         pendingBytes = bytes
-        saver.launch(suggestedName = name.removeSuffix(".pdf"), defaultExtension = "pdf")
+        saver.launch(
+            suggestedName = name.substringBeforeLast('.'),
+            defaultExtension = name.substringAfterLast('.', "").ifBlank { null },
+        )
     }
 }
+
+@Composable
+internal actual fun rememberPdfPreview(onError: (String) -> Unit): ((suspend () -> ByteArray) -> Unit)? = null
 
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) = BackHandler(enabled, onBack)

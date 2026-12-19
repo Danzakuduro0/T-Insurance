@@ -73,8 +73,11 @@ class SecurityTest {
     // ---------------------------------------------------------------- 3. перебор паролей
 
     @Test
-    fun loginLockedAfterRepeatedFailures_evenWithCorrectPassword() = apiTest { http ->
+    fun loginLockedAfterRepeatedFailures_evenWithCorrectPassword() = apiTest(
+        TestDatabase.config().apply { put("cors.allowedHosts", listOf("localhost:3000")) },
+    ) { http ->
         suspend fun login(password: String) = http.post("/api/mobile/auth/login") {
+            header(HttpHeaders.Origin, "http://localhost:3000")
             contentType(ContentType.Application.Json)
             setBody(MobileLoginRequest(DemoData.CLIENT_OLEG, password, DeviceInfo("brute", DevicePlatform.ANDROID)))
         }
@@ -84,6 +87,8 @@ class SecurityTest {
         assertEquals(HttpStatusCode.TooManyRequests, locked.status)
         assertEquals("TOO_MANY_ATTEMPTS", locked.body<ErrorResponse>().error)
         assertNotNull(locked.headers[HttpHeaders.RetryAfter])
+        assertTrue(locked.headers[HttpHeaders.AccessControlExposeHeaders].orEmpty().split(',')
+            .any { it.trim().equals(HttpHeaders.RetryAfter, ignoreCase = true) })
         // другой логин не заблокирован
         assertEquals(HttpStatusCode.OK, http.post("/api/mobile/auth/login") {
             contentType(ContentType.Application.Json)

@@ -15,6 +15,7 @@ import ru.tinsurance.server.common.ValidationException
 import ru.tinsurance.server.common.parseRequestId
 import ru.tinsurance.server.common.tx
 import ru.tinsurance.server.db.ClaimFiles
+import ru.tinsurance.server.db.Claims
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.uuid.Uuid
@@ -81,13 +82,13 @@ class UploadService(
 
     /** Права, тип документа, повтор запроса и правила замены — до тяжёлой проверки содержимого. */
     private suspend fun precheck(clientId: Long, claimId: Long, code: String, requestId: Uuid?, replacesFileId: Long?): Precheck = db.tx {
-        UploadRules.uploadableClaim(clientId, claimId, forUpdate = false)
+        val claim = UploadRules.uploadableClaim(clientId, claimId, forUpdate = false)
         requestId?.let(FileRepository::findByRequestId)?.let { existing ->
             if (existing[ClaimFiles.claimId] != claimId) throw ConflictException("clientRequestId уже использован")
             return@tx Precheck.AlreadyUploaded(FileRepository.dto(existing[ClaimFiles.id]))
         }
         val type = FileRepository.documentType(code) ?: throw ValidationException("Неизвестный тип документа: $code")
-        replacesFileId?.let { UploadRules.checkReplaceable(claimId, it, code) }
+        replacesFileId?.let { UploadRules.replacementTarget(claimId, it, code, claim[Claims.status]) }
         Precheck.Ready(type)
     }
 
@@ -102,20 +103,22 @@ class UploadService(
 
     /** Под блокировкой обращения: лимиты и дубли считаются без гонок. */
     private suspend fun store(target: UploadTarget, type: DocumentType, file: InspectedFile, replacesFileId: Long?): UploadResult = db.tx {
-        UploadRules.uploadableClaim(target.clientId, target.claimId, forUpdate = true)
+        val claim = UploadRules.uploadableClaim(target.clientId, target.claimId, forUpdate = true)
         target.requestId?.let(FileRepository::findByRequestId)?.let { existing ->
             if (existing[ClaimFiles.claimId] != target.claimId) throw ConflictException("clientRequestId уже использован")
             return@tx UploadResult(UploadOutcome.ALREADY_UPLOADED, FileRepository.dto(existing[ClaimFiles.id]))
         }
-        replacesFileId?.let { UploadRules.checkReplaceable(target.claimId, it, target.documentType) }
+        val replacement = replacesFileId?.let {
+            UploadRules.replacementTarget(target.claimId, it, target.documentType, claim[Claims.status])
+        }
         val accepted = FileRepository.accepted(target.claimId)
         accepted.firstOrNull { it.sha256 == file.sha256 }?.let { same -> return@tx recorder.duplicate(target, file, same.id) }
-        checkLimits(accepted.filterNot { it.id == replacesFileId }, file)
+        checkLimits(accepted.filterNot { it.id == replacement }, file)
 
         val key = "${FileRepository.STORED_PREFIX}${target.claimId}/${Uuid.random()}.${file.extension}"
         storage.put(key, file.content)
         try {
-            recorder.accepted(target, file, type.isImage, key, replacesFileId)
+            recorder.accepted(target, file, type.isImage, key, replacement)
         } catch (e: Throwable) {
             runCatching { storage.delete(key) }.exceptionOrNull()?.let(e::addSuppressed)
             throw e

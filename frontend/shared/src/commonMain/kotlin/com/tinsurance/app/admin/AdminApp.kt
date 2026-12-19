@@ -43,35 +43,26 @@ fun AdminApp(
 
     if (!LocalInspectionMode.current) PlatformBackHandler(screen != AdminScreen.Overview) { open(AdminScreen.Overview) }
     InsuranceTheme {
-        BoxWithConstraints(Modifier.fillMaxSize().background(OperatorBackground)
-            .windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
-            val width = maxWidth.coerceAtLeast(1280.dp)
-            Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) {
-                Row(Modifier.width(width).fillMaxHeight()) {
-                    AdminSidebar(screen, ::open, onProfile = { info = "profile" })
-                    Column(Modifier.weight(1f).fillMaxHeight()) {
-                        AdminHeader(search, {
-                            search = it
+        AdminLayout(screen, ::open, search, {
+            search = it
+            open(AdminScreen.Queue)
+        },
+            onProfile = { info = "profile" }, onNotifications = { info = "notifications" }) {
+            ScreenTransition(screen, Modifier.fillMaxSize()) { displayedScreen ->
+                when (displayedScreen) {
+                    AdminScreen.Overview -> AdminOverviewScreen(state,
+                        onDistribute = { distribute(state.unassigned.map { it.number }) },
+                        onOpen = { distribute(listOf(it)) }, onTasks = {
                             open(AdminScreen.Queue)
-                        }, onNotifications = { info = "notifications" }, onProfile = { info = "profile" })
-                        ScreenTransition(screen, Modifier.weight(1f).fillMaxWidth()) { displayedScreen ->
-                            when (displayedScreen) {
-                                AdminScreen.Overview -> AdminOverviewScreen(state,
-                                    onDistribute = { distribute(state.unassigned.map { it.number }) },
-                                    onOpen = { distribute(listOf(it)) }, onTasks = {
-                                        open(AdminScreen.Queue)
-                                        queueStatus = "Проверка материалов"
-                                    })
-                                AdminScreen.Team -> AdminTeamScreen(state, selected,
-                                    onAssigned = { info = "Обращения переназначены. Изменения записаны в журнал." })
-                                AdminScreen.Rules -> AdminRulesScreen(state.rules, state::saveRules,
-                                    onSaved = { info = "Правила сохранены для новых обращений." })
-                                AdminScreen.Queue -> AdminQueueScreen(state.claims, search, { search = it }, queueStatus,
-                                    onAssign = { distribute(listOf(it)) })
-                                AdminScreen.Journal -> AdminJournalScreen(state.events)
-                            }
-                        }
-                    }
+                            queueStatus = "Проверка материалов"
+                        })
+                    AdminScreen.Team -> AdminTeamScreen(state, selected,
+                        onAssigned = { info = "Обращения переназначены. Изменения записаны в журнал." })
+                    AdminScreen.Rules -> AdminRulesScreen(state.rules, state::saveRules,
+                        onSaved = { info = "Правила сохранены для новых обращений." })
+                    AdminScreen.Queue -> AdminQueueScreen(state.claims, search, { search = it }, queueStatus,
+                        onAssign = { distribute(listOf(it)) })
+                    AdminScreen.Journal -> AdminJournalScreen(state.events)
                 }
             }
         }
@@ -98,5 +89,32 @@ fun AdminApp(
             },
             confirmButton = { TextButton(onClick = { info = null }) { Text("Закрыть") } },
         )
+    }
+}
+
+@Composable
+internal fun AdminLayout(
+    screen: AdminScreen,
+    onOpen: (AdminScreen) -> Unit,
+    search: String,
+    onSearch: (String) -> Unit,
+    onProfile: () -> Unit,
+    onNotifications: (() -> Unit)? = null,
+    profileName: String = AdminName,
+    screens: List<AdminScreen> = AdminScreen.entries,
+    content: @Composable () -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(OperatorBackground)
+        .windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
+        val width = maxWidth.coerceAtLeast(1280.dp)
+        Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) {
+            Row(Modifier.width(width).fillMaxHeight()) {
+                AdminSidebar(screen, onOpen, onProfile, screens, profileName)
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    AdminHeader(search, onSearch, onNotifications, onProfile, profileName)
+                    Box(Modifier.weight(1f).fillMaxWidth()) { content() }
+                }
+            }
+        }
     }
 }

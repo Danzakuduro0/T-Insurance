@@ -17,7 +17,9 @@ internal class StubS3Bucket : AutoCloseable {
         start()
     }
 
-    fun config() = TestDatabase.config(
+    fun config() = TestDatabase.config(*settings())
+
+    fun settings() = arrayOf(
         "storage.provider" to "s3",
         "storage.s3.endpoint" to "http://127.0.0.1:${server.address.port}",
         "storage.s3.bucket" to "test-bucket",
@@ -27,9 +29,9 @@ internal class StubS3Bucket : AutoCloseable {
 
     private fun handle(exchange: HttpExchange) = exchange.use { request ->
         val key = request.requestURI.path.removePrefix("/test-bucket/")
-        if (!request.requestHeaders.getFirst("Authorization").orEmpty().startsWith("AWS4-HMAC-SHA256 ") ||
-            request.requestMethod == deniedMethod
-        ) {
+        val signedHeader = request.requestHeaders.getFirst("Authorization").orEmpty().startsWith("AWS4-HMAC-SHA256 ")
+        val signedRead = request.requestMethod == "GET" && "X-Amz-Signature=" in request.requestURI.rawQuery.orEmpty()
+        if (!(signedHeader || signedRead) || request.requestMethod == deniedMethod) {
             request.error(403, "AccessDenied")
             return@use
         }

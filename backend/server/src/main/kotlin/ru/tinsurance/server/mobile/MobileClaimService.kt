@@ -11,6 +11,7 @@ import ru.tinsurance.server.common.tx
 import ru.tinsurance.server.db.Claims
 import ru.tinsurance.server.users.UserRepository
 import java.time.OffsetDateTime
+import kotlin.uuid.Uuid
 
 /** API приложения клиента: клиент видит и меняет только свои обращения. */
 class MobileClaimService(private val db: Database, config: ClaimsConfig = ClaimsConfig.DEFAULT) {
@@ -38,10 +39,7 @@ class MobileClaimService(private val db: Database, config: ClaimsConfig = Claims
         val requestId = parseRequestId(request.clientRequestId)
         val input = ClaimInput.from(request).also(ClaimInputValidator::validate).normalized()
         val (claimId, created) = db.tx {
-            requestId?.let(ClaimRepository::findByRequestId)?.let { existing ->
-                if (existing[Claims.clientId] != clientId) throw ConflictException("clientRequestId уже использован")
-                return@tx existing[Claims.id] to false
-            }
+            existingDraft(clientId, requestId)?.let { return@tx it to false }
             ClaimInputValidator.checkReferences(clientId, input)
             val details = input.details ?: JsonObject(emptyMap())
             ClaimInputValidator.validateDetails(input.eventType, details)
@@ -49,6 +47,7 @@ class MobileClaimService(private val db: Database, config: ClaimsConfig = Claims
 
             val now = OffsetDateTime.now()
             val id = ClaimRepository.insertDraft(clientId, draft, requestId, now)
+                ?: return@tx (existingDraft(clientId, requestId) ?: throw ConflictException("Черновик уже создан")) to false
             input.participants?.let { ParticipantRepository.replace(id, it) }
             ClaimStatusService.recordCreated(id, Actor.client(clientId), now)
             id to true
@@ -56,9 +55,15 @@ class MobileClaimService(private val db: Database, config: ClaimsConfig = Claims
         return details(clientId, claimId) to created
     }
 
-    suspend fun update(clientId: Long, claimId: Long, request: UpdateClaimRequest): ClaimDetails {
+    private fun existingDraft(clientId: Long, requestId: Uuid?): Long? {
+        val existing = requestId?.let(ClaimRepository::findByRequestId) ?: return null
+        if (existing[Claims.clientId] != clientId) throw ConflictException("clientRequestId уже использован")
+        return existing[Claims.id]
+    }
+
+    suspend fun update(clientId: Long, claimId: Long, request: UpdateClaimRequest, draftOnly: Boolean): ClaimDetails {
         val input = ClaimInput.from(request).also(ClaimInputValidator::validate).normalized()
-        db.tx { ClaimUpdater.update(clientId, claimId, input) }
+        db.tx { ClaimUpdater.update(clientId, claimId, input, draftOnly) }
         return details(clientId, claimId)
     }
 

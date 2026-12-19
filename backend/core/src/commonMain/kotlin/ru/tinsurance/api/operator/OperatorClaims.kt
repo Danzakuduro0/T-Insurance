@@ -102,6 +102,8 @@ data class OperatorFileDto(
     val analysis: ImageAnalysisDto?,
     /** Снимок уже есть в другом обращении — признак для проверки, не решение. */
     val foundInOtherClaim: SimilarFileDto? = null,
+    val qualityReview: PhotoQualityReviewDto? = null,
+    val canReviewQuality: Boolean = false,
 )
 
 /** Всё, что оператор видит на одном экране. */
@@ -138,4 +140,5 @@ data class ClaimCard(
     val history: List<StatusHistoryDto>,
     val comments: List<CommentDto>,
     val infoRequests: List<InfoRequestDto>,
+    val materialRequestOptions: MaterialRequestOptions? = null,
 )

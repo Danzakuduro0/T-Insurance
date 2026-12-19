@@ -46,6 +46,8 @@ fun App(
     initialOperatorScreen: OperatorScreen? = null,
     initialAdminScreen: AdminScreen? = null,
     showDemo: Boolean = false,
+    networkAvailable: Boolean? = null,
+    initialDemoClient: Boolean = false,
 ) {
     var role by rememberSaveable { mutableStateOf(when {
         showDemo -> "Demo"
@@ -53,7 +55,7 @@ fun App(
         initialOperatorScreen != null -> DemoRole.Operator.name
         else -> DemoRole.Client.name
     }) }
-    var demoClient by rememberSaveable { mutableStateOf(false) }
+    var demoClient by rememberSaveable { mutableStateOf(initialDemoClient) }
     fun client() {
         demoClient = false
         role = DemoRole.Client.name
@@ -70,7 +72,7 @@ fun App(
                 OperatorApp(initialOperatorScreen ?: OperatorScreen.Queue, onClient = ::client, onDemo = { role = "Demo" })
             else ->
                 ClientApp(
-                    showStatusBar, initialScreen, demoClient,
+                    showStatusBar, initialScreen, demoClient, networkAvailable,
                     onOperator = { role = DemoRole.Operator.name },
                     onAdmin = { role = DemoRole.Admin.name },
                     onDemo = { role = "Demo" },
@@ -85,11 +87,12 @@ private fun ClientApp(
     showStatusBar: Boolean,
     initialScreen: ClientScreen,
     demo: Boolean,
+    networkAvailable: Boolean?,
     onOperator: () -> Unit,
     onAdmin: () -> Unit,
     onDemo: () -> Unit,
 ) {
-    InsuranceTheme {
+    InsuranceTheme(client = true) {
         val draft = rememberSaveable(saver = ClaimDraft.Saver) { ClaimDraft() }
         var screenName by rememberSaveable { mutableStateOf(initialScreen.name) }
         var history by rememberSaveable { mutableStateOf(emptyList<String>()) }
@@ -101,8 +104,14 @@ private fun ClientApp(
         val demoDraft = remember { ClaimDraft() }
         val shownDraft = if (claimNumber == "ТС-10429") draft else demoDraft
         val inspection = LocalInspectionMode.current
-        val client = viewModel { ClientViewModel() }
         val previewMode = inspection || demo
+        // Демо и превью не восстанавливают сессию настоящего клиента.
+        val client = viewModel(key = if (previewMode) "client-demo" else "client") {
+            ClientViewModel(initialOnline = if (previewMode) false else networkAvailable)
+        }
+        LaunchedEffect(networkAvailable, previewMode) {
+            if (!previewMode && networkAvailable != null) client.onConnectivityChanged(networkAvailable)
+        }
         // В @Preview нет backend: показываем пример списка без входа.
         val claims = if (previewMode) PreviewClaims else client.claims
         val policies = if (previewMode) PreviewPolicies else client.policies
@@ -130,8 +139,17 @@ private fun ClientApp(
                 }
             }
         }
-        LaunchedEffect(screen, client.user, previewMode) {
-            if (!realForm) return@LaunchedEffect
+        LaunchedEffect(lifecycleOwner, previewMode) {
+            if (previewMode) return@LaunchedEffect
+            lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    delay(30_000)
+                    client.retryDraft()
+                }
+            }
+        }
+        LaunchedEffect(screen, client.user, previewMode, networkAvailable) {
+            if (!realForm || networkAvailable == false) return@LaunchedEffect
             when (screen) {
                 ClientScreen.Claims -> {
                     client.loadClaims()
@@ -181,6 +199,23 @@ private fun ClientApp(
 
         fun home() = selectTab(ClientScreen.Claims)
 
+        fun openDraftForm(step: ClientScreen) {
+            home()
+            open(ClientScreen.Contract)
+            if (step == ClientScreen.Event) {
+                history = history + ClientScreen.Contract.name
+                screenName = ClientScreen.Event.name
+            }
+        }
+
+        val recovered = client.recoveredDraftScreen
+        LaunchedEffect(recovered, realForm) {
+            if (realForm && recovered != null) {
+                if (screen == ClientScreen.Claims) openDraftForm(recovered)
+                client.acknowledgeDraftRecovery()
+            }
+        }
+
         fun back() {
             if (history.isEmpty()) home()
             else {
@@ -204,7 +239,7 @@ private fun ClientApp(
         fun openListedClaim(claim: ClaimListItem) {
             claimNumber = claim.claimNumber
             when {
-                demo -> client.openClaim(null)
+                previewMode -> client.openClaim(null)
                 claim.status == ClaimStatus.DRAFT -> client.openDraft(claim.id)
                 else -> client.openClaim(claim.id)
             }
@@ -260,7 +295,7 @@ private fun ClientApp(
             val target = uploadTarget
             val onServerScreen =
                 screenName in listOf(ClientScreen.Reply, ClientScreen.Materials, ClientScreen.PhotoQuality).map { it.name }
-            if (!inspection && !demo && client.claim.id != null && onServerScreen && target != null) {
+            if (!previewMode && client.claim.id != null && onServerScreen && target != null) {
                 uploadToServer(files, target)
                 return
             }
@@ -354,6 +389,7 @@ private fun ClientApp(
         }
         ClientFrame(
             showStatusBar = showStatusBar,
+            offline = !previewMode && client.offline,
             screen = screen.takeIf { profile != null },
             selectedTab = selectedTab,
             onSelectTab = ::selectTab,
@@ -404,7 +440,10 @@ private fun ClientApp(
                             },
                             onOpen = ::openListedClaim,
                             onPolicies = { selectTab(ClientScreen.Policies) },
-                            onRetry = { if (!demo) client.loadClaims() },
+                            onRetry = { if (!previewMode) client.loadClaims() },
+                            onResumeLocal = client.localDraftScreen?.takeIf { realForm }?.let { step ->
+                                { client.resumeLocalDraft(); openDraftForm(step) }
+                            },
                         )
                     ClientScreen.Policies ->
                         PoliciesScreen(policies, client::loadPolicies)
@@ -566,16 +605,16 @@ private fun ClientApp(
                         NotificationsScreen(
                             notifications,
                             claims.claims.associate { it.id to it.claimNumber },
-                            onReadAll = { if (demo) readDemoNotification() else client.markAllRead() },
+                            onReadAll = { if (previewMode) readDemoNotification() else client.markAllRead() },
                             onOpen = { item ->
-                                if (demo) readDemoNotification(item.id) else client.markRead(item.id)
+                                if (previewMode) readDemoNotification(item.id) else client.markRead(item.id)
                                 val claimId = item.claimId ?: return@NotificationsScreen
                                 val listed = claims.claims.find { it.id == claimId }
                                 if (listed != null) openListedClaim(listed)
-                                else if (!demo) { client.openClaim(claimId); open(ClientScreen.Progress) }
+                                else if (!previewMode) { client.openClaim(claimId); open(ClientScreen.Progress) }
                             },
-                            onMore = { if (!demo) client.loadMoreNotifications() },
-                            onRetry = { if (!demo) client.loadNotifications() },
+                            onMore = { if (!previewMode) client.loadMoreNotifications() },
+                            onRetry = { if (!previewMode) client.loadNotifications() },
                         )
                 }
             }

@@ -1,6 +1,5 @@
 package com.tinsurance.app.client
 
-import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -12,7 +11,6 @@ import ru.tinsurance.api.FileStatus
 import ru.tinsurance.api.PolicyDto
 import ru.tinsurance.api.mobile.ClaimDetails
 import ru.tinsurance.api.mobile.TimelineEvent
-import tinsurance.shared.generated.resources.*
 
 // Экраны 08 и 11 на данных GET /claims/{id} и /timeline. Демо-версии — в ClaimStatusScreens.kt.
 
@@ -30,40 +28,21 @@ fun ClaimProgressScreen(
             LoadingOrError(state, onRetry)
             return@ScreenBody
         }
-        val (background, color) = statusColors(claim.status)
-        InsuranceCard(background = background, border = null, padding = 16.dp) {
-            Text(claim.statusTitle, style = MaterialTheme.typography.titleMedium, color = color)
-            Caption(state.timeline.lastOrNull()?.comment ?: statusHint(claim.status))
-        }
-        InsuranceCard {
-            InfoRow(
-                Res.drawable.car,
-                listOfNotNull(
-                        policy?.carName,
-                        claim.eventTypeName,
-                        claim.eventAt?.let { formatDate(it) },
-                    )
-                    .joinToString(" · "),
-                listOfNotNull(policy?.let { productName(it.product) }, claim.policyNumber)
-                    .joinToString(" "),
-            )
-        }
-        InsuranceCard(spacing = 12.dp) {
-            Label("Ход обработки")
-            Timeline(timelineItems(claim, state.timeline))
-        }
-        val files = claim.visibleFiles
-        InfoRow(
-            Res.drawable.file,
-            "Материалы · ${filesCount(files.size)}",
-            trailing = Res.drawable.chevron_small,
-            onClick = onMaterials,
-        )
-        InfoRow(
-            Res.drawable.info,
-            "Сведения об обращении",
-            trailing = Res.drawable.chevron_small,
-            onClick = onDetails,
+        ClaimProgressContent(
+            status = claim.status,
+            title = claim.statusTitle,
+            hint = state.timeline.lastOrNull()?.comment ?: statusHint(claim.status),
+            subject = listOfNotNull(
+                policy?.carName,
+                claim.eventTypeName,
+                claim.eventAt?.let { formatDate(it) },
+            ).joinToString(" · "),
+            contract = listOfNotNull(policy?.let { productName(it.product) }, claim.policyNumber)
+                .joinToString(" "),
+            events = timelineItems(claim, state.timeline),
+            fileCount = claim.visibleFiles.size,
+            onMaterials = onMaterials,
+            onDetails = onDetails,
         )
     }
 }

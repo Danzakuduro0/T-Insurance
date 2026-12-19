@@ -6,6 +6,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -31,8 +32,27 @@ object InsuranceColors {
     val RedSoft = Color(0xFFFFF0F1)
 }
 
+internal object ClientColors {
+    val Yellow = InsuranceColors.Yellow
+    val Ink = Color(0xFF1D2026)
+    val Muted = Color(0xFF616C7B)
+    val Field = Color(0xFFF3F5F8)
+    val Line = Color(0xFFE3E7ED)
+    val Blue = Color(0xFF1665D8)
+    val BlueSoft = InsuranceColors.BlueSoft
+    val Green = Color(0xFF147950)
+    val GreenSoft = Color(0xFFE3F7EC)
+    val Amber = Color(0xFF95540B)
+    val AmberSoft = Color(0xFFFFF2D8)
+    val Red = Color(0xFFDC3B4D)
+    val RedSoft = InsuranceColors.RedSoft
+}
+
+internal val LocalClientStyle = staticCompositionLocalOf { false }
+
 @Composable
-fun InsuranceTheme(content: @Composable () -> Unit) {
+fun InsuranceTheme(client: Boolean = false, content: @Composable () -> Unit) {
+    val ink = if (client) ClientColors.Ink else InsuranceColors.Ink
     val inter =
         FontFamily(
             Font(Res.font.inter_regular, FontWeight.Normal),
@@ -45,35 +65,37 @@ fun InsuranceTheme(content: @Composable () -> Unit) {
             fontSize = size.sp,
             lineHeight = height.sp,
             fontWeight = weight,
-            letterSpacing = 0.sp,
+            letterSpacing = if (client && size >= 14) (-0.2).sp else 0.sp,
             lineHeightStyle =
                 LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
         )
     MaterialTheme(
         colorScheme =
             lightColorScheme(
-                primary = InsuranceColors.Blue,
+                primary = if (client) ClientColors.Blue else InsuranceColors.Blue,
                 onPrimary = Color.White,
                 primaryContainer = InsuranceColors.Yellow,
-                onPrimaryContainer = InsuranceColors.Ink,
+                onPrimaryContainer = ink,
                 background = Color.White,
                 surface = Color.White,
-                onSurface = InsuranceColors.Ink,
-                onBackground = InsuranceColors.Ink,
+                onSurface = ink,
+                onSurfaceVariant = if (client) ClientColors.Muted else InsuranceColors.Muted,
+                onBackground = ink,
                 error = InsuranceColors.Red,
             ),
         typography =
             Typography(
                 headlineSmall = text(24, 32, FontWeight.Bold),
                 titleMedium = text(18, 24, FontWeight.Bold),
-                labelLarge = text(14, 20, FontWeight.SemiBold),
+                labelLarge = text(if (client) 15 else 14, 20, FontWeight.SemiBold),
                 bodyMedium = text(14, 20),
-                bodySmall = text(12, 16),
+                bodySmall = if (client) text(13, 18) else text(12, 16),
                 labelSmall = text(10, 14),
             ),
         content = {
             CompositionLocalProvider(
-                LocalContentColor provides InsuranceColors.Ink,
+                LocalClientStyle provides client,
+                LocalContentColor provides ink,
                 content = content,
             )
         },

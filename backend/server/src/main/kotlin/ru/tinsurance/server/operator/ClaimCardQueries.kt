@@ -16,6 +16,7 @@ import ru.tinsurance.server.common.NotFoundException
 import ru.tinsurance.server.common.iso
 import ru.tinsurance.server.db.*
 import ru.tinsurance.server.files.FileRepository
+import ru.tinsurance.server.operator.actions.MaterialRequestOptionsQueries
 import ru.tinsurance.server.users.UserRepository
 import java.time.OffsetDateTime
 
@@ -40,12 +41,13 @@ object ClaimCardQueries {
                 comments.map { it[ClaimComments.authorId] }
         )
 
+        val status = row[Claims.status]
         val statusChangedAt = row[Claims.statusChangedAt]
         val dueAt = row[ClaimStatuses.slaHours]?.let { statusChangedAt.plusHours(it.toLong()) }
         return ClaimCard(
             id = row[Claims.id],
             claimNumber = row[Claims.claimNumber],
-            status = row[Claims.status],
+            status = status,
             statusTitle = row[ClaimStatuses.nameForClient],
             eventType = row[Claims.eventType],
             eventTypeName = row.getOrNull(EventTypes.name),
@@ -74,6 +76,9 @@ object ClaimCardQueries {
             history = history.map { it.toStatusHistoryDto(names) },
             comments = comments.map { it.toCommentDto(names) },
             infoRequests = InfoRequestRepository.list(claimId, onlyOpen = false),
+            materialRequestOptions = if (status == ClaimStatus.IN_REVIEW) {
+                MaterialRequestOptionsQueries.forEvent(row[Claims.eventType])
+            } else null,
         )
     }
 
@@ -83,13 +88,17 @@ object ClaimCardQueries {
         if (files.isEmpty()) return emptyList()
         val rows = FileRepository.rows(claimId)
         val similar = similarElsewhere(claimId, rows.values)
-        val analyses = ImageAnalysisRepository.latestByFile(files.map { it.id })
+        val ids = files.map { it.id }
+        val analyses = ImageAnalysisRepository.latestByFile(ids)
+        val qualityReviews = PhotoQualityReviews.latest(claimId, ids)
         return files.map { file ->
             OperatorFileDto(
                 file = file,
                 analysisStatus = rows.getValue(file.id)[ClaimFiles.analysisStatus],
                 analysis = analyses[file.id]?.toImageAnalysisDto(),
                 foundInOtherClaim = similar[file.id],
+                qualityReview = qualityReviews[file.id],
+                canReviewQuality = PhotoQualityReviews.canReview(rows.getValue(file.id)),
             )
         }
     }

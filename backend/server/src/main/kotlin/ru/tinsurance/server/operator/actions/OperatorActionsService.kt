@@ -7,6 +7,7 @@ import ru.tinsurance.api.*
 import ru.tinsurance.api.operator.*
 import ru.tinsurance.server.operator.ClaimCardQueries
 import ru.tinsurance.server.assignment.AutoAssigner
+import ru.tinsurance.server.assignment.OperatorRepository
 import ru.tinsurance.server.claims.*
 import ru.tinsurance.server.common.*
 import ru.tinsurance.server.db.*
@@ -17,7 +18,20 @@ class OperatorActionsService(
     private val claimsConfig: ClaimsConfig,
     private val maxFiles: Int,
     private val autoAssigner: AutoAssigner,
+    operators: OperatorRepository,
 ) {
+    private val corrections = AdminClaimCorrections(operators)
+
+    suspend fun reopen(actor: Actor, claimId: Long, request: ReopenClaimRequest): ClaimCard = db.tx {
+        corrections.reopen(actor, claimId, request)
+        ClaimCardQueries.card(claimId)
+    }
+
+    suspend fun returnToQueue(actor: Actor, claimId: Long, request: ReleaseClaimRequest): ClaimCard = db.tx {
+        corrections.returnToQueue(actor, claimId, request.reason)
+        ClaimCardQueries.card(claimId)
+    }
+
     suspend fun requestMaterials(actor: Actor, claimId: Long, request: RequestMaterialsRequest): ClaimCard = db.tx {
         val claim = inReview(actor, claimId)
         MaterialsRequestValidator.validate(claim, request, maxFiles)
@@ -33,21 +47,28 @@ class OperatorActionsService(
     }
 
     suspend fun reviewResult(actor: Actor, claimId: Long, request: ReviewResultRequest): ClaimCard = db.tx {
-        inReview(actor, claimId)
+        val claim = inReview(actor, claimId)
         val summary = MaterialsRequestValidator.text(request.summary, "summary")
         val clientComment = MaterialsRequestValidator.text(request.clientComment, "clientComment")
         val value = buildJsonObject { put("summary", summary); put("clientComment", clientComment) }
-        val previous = ClaimDecisionWriter.current(claimId, DecisionKind.REVIEW_RESULT)?.get(ClaimDecisions.value)
+        val previous = ClaimDecisionWriter.current(claimId, DecisionKind.REVIEW_RESULT)
+        if (previous != null && previous[ClaimDecisions.createdAt] >= claim[Claims.statusChangedAt] &&
+            previous[ClaimDecisions.value] == value
+        ) return@tx ClaimCardQueries.card(claimId)
         val id = ClaimDecisionWriter.overrideBy(claimId, DecisionKind.REVIEW_RESULT, value, summary, actor.id!!, OffsetDateTime.now())
-        AuditWriter.record(claimId, AuditEntity.DECISION, id, "REVIEW_RESULT", actor, newValue = value, oldValue = previous)
+        AuditWriter.record(claimId, AuditEntity.DECISION, id, "REVIEW_RESULT", actor,
+            newValue = value, oldValue = previous?.get(ClaimDecisions.value))
         ClaimCardQueries.card(claimId)
     }
 
-    suspend fun complete(actor: Actor, claimId: Long): ClaimCard = db.tx {
+    suspend fun complete(actor: Actor, claimId: Long, reviewResultId: Long?): ClaimCard = db.tx {
         val claim = inReview(actor, claimId)
         val result = ClaimDecisionWriter.current(claimId, DecisionKind.REVIEW_RESULT)
             ?.takeIf { it[ClaimDecisions.createdAt] >= claim[Claims.statusChangedAt] }
             ?: throw ConflictException("Сначала сохраните итог текущего рассмотрения")
+        if (reviewResultId != null && result[ClaimDecisions.id] != reviewResultId) {
+            throw ConflictException("Итог изменился. Проверьте актуальные данные перед завершением")
+        }
         if (ManualMaterialsRepository.open(claimId) != null) throw ConflictException("Запрос материалов ещё открыт")
         val message = (result[ClaimDecisions.value] as JsonObject).getValue("clientComment").jsonPrimitive.content
         ClaimStatusService.transition(claimId, ClaimStatus.IN_REVIEW, ClaimStatus.COMPLETED, actor, clientComment = message)

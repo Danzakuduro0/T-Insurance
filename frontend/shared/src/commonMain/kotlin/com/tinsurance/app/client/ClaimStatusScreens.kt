@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.tinsurance.app.ui.*
+import ru.tinsurance.api.ClaimStatus
 import tinsurance.shared.generated.resources.*
 
 private val sentEvent = TimelineItem("Обращение отправлено", "17 октября, 09:41")
@@ -63,54 +64,31 @@ fun ProgressScreen(
     onReply: () -> Unit,
 ) {
     ScreenBody {
-        InsuranceCard(background = InsuranceColors.BlueSoft, border = null, padding = 16.dp) {
-            Text(
-                if (replySent) "Дополнение получено" else "На рассмотрении",
-                style = MaterialTheme.typography.titleMedium,
-                color = InsuranceColors.Blue,
-            )
-            Caption(if (replySent) "Проверяем новые материалы" else "Специалист изучает материалы")
-        }
-        InsuranceCard {
-            InfoRow(
-                Res.drawable.car,
-                "${draft.car} · ДТП · ${draft.eventDate}",
-                "КАСКО ${draft.policy} · ${draft.year} год",
-            )
-        }
-        InsuranceCard(spacing = 12.dp) {
-            Label("Ход обработки")
-            Timeline(
-                buildList {
-                    add(sentEvent)
-                    add(checkedEvent)
-                    add(TimelineItem("Передано в очередь", "17 октября, 09:43"))
-                    add(
-                        TimelineItem(
-                            "Специалист начал рассмотрение",
-                            "17 октября, 10:15",
-                            "current",
-                        )
+        ClaimProgressContent(
+            status = ClaimStatus.IN_REVIEW,
+            title = if (replySent) "Дополнение получено" else "На рассмотрении",
+            hint = if (replySent) "Проверяем новые материалы" else "Специалист изучает материалы",
+            subject = "${draft.car} · ДТП · ${draft.eventDate}",
+            contract = "КАСКО ${draft.policy} · ${draft.year} год",
+            events = buildList {
+                add(sentEvent)
+                add(checkedEvent)
+                add(TimelineItem("Передано в очередь", "17 октября, 09:43"))
+                add(
+                    TimelineItem(
+                        "Специалист начал рассмотрение",
+                        "17 октября, 10:15",
+                        if (replySent) "done" else "current",
                     )
-                    if (replySent)
-                        add(TimelineItem("Дополнительные материалы получены", "17 октября, 12:34"))
-                    add(TimelineItem("Обработка завершена", status = "waiting"))
-                }
-            )
-        }
-        InfoRow(
-            Res.drawable.file,
-            "Материалы · 5 файлов",
-            trailing = Res.drawable.chevron_small,
-            onClick = onMaterials,
+                )
+                if (replySent) add(TimelineItem("Дополнительные материалы получены", "17 октября, 12:34", "current"))
+                add(TimelineItem("Обработка завершена", status = "waiting"))
+            },
+            fileCount = 5,
+            onMaterials = onMaterials,
+            onDetails = onDetails,
         )
-        InfoRow(
-            Res.drawable.info,
-            "Сведения об обращении",
-            trailing = Res.drawable.chevron_small,
-            onClick = onDetails,
-        )
-        InsuranceButton("Добавить уточнение", onReply, secondary = true)
+        ClientButton("Добавить уточнение", onReply, secondary = true)
     }
 }
 

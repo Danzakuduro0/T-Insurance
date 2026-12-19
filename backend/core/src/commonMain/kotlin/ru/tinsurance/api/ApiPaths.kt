@@ -37,6 +37,8 @@ object OperatorApi {
     const val QUEUE = "$BASE/queue"
     const val CLAIM = "$BASE/claims/{id}"
     const val CLAIM_FILE_CONTENT = "$CLAIM/files/{fileId}/content"
+    const val CLAIM_AUDIT = "$CLAIM/audit"
+    const val CLAIM_FILE_QUALITY = "$CLAIM/files/{fileId}/quality"
     const val CLAIM_DECISION_CONFIRM = "$CLAIM/decisions/confirm"
     const val CLAIM_DECISION_OVERRIDE = "$CLAIM/decisions/override"
     const val CLAIM_TAKE = "$CLAIM/take"
@@ -46,6 +48,8 @@ object OperatorApi {
     const val CLAIM_REVIEW_RESULT = "$CLAIM/review-result"
     const val CLAIM_COMPLETE = "$CLAIM/complete"
     const val CLAIM_CANCEL = "$CLAIM/cancel"
+    const val CLAIM_REOPEN = "$CLAIM/reopen"
+    const val CLAIM_RETURN_TO_QUEUE = "$CLAIM/return-to-queue"
     const val CLAIM_ASSIGN = "$CLAIM/assign"
 }
 

@@ -31,6 +31,9 @@ IN_APP доступен сразу. Для PUSH/SMS ставится SEND_NOTIFI
 
 Новые миграции и секреты не нужны: используются существующие notifications и background_jobs. Старые события задним числом не рассылаются. Запуск воркера управляется jobs.enabled.
 
+Журнал обращения показывает событие `NOTIFICATION_SENT` с каналом. Для IN_APP запись возникает при создании сообщения,
+для PUSH и SMS после успешной имитации доставки.
+
 ## Архитектура и проверка
 
 Пакет notifications: NotificationPolicy, StatusNotifications, NotificationRepository, NotificationService, NotificationRoutes, SendNotificationHandler и адаптер NotificationSender. Сборка компонентов — AppContainer. Проверки — NotificationsTest и полный :server:test.

@@ -8,7 +8,7 @@ import org.jetbrains.exposed.v1.core.plus
 import org.jetbrains.exposed.v1.core.isNull
 import org.jetbrains.exposed.v1.core.neq
 import org.jetbrains.exposed.v1.jdbc.select
-import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.insertIgnore
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 import ru.tinsurance.api.ClaimStatus
@@ -48,8 +48,8 @@ object ClaimRepository {
         !EventTypes.selectAll().where { EventTypes.code eq code }.empty()
 
     /** [input] уже проверен и нормализован. */
-    fun insertDraft(clientId: Long, input: ClaimInput, requestId: Uuid?, at: OffsetDateTime): Long =
-        Claims.insert {
+    fun insertDraft(clientId: Long, input: ClaimInput, requestId: Uuid?, at: OffsetDateTime): Long? {
+        val insert = Claims.insertIgnore {
             it[Claims.clientId] = clientId
             it[policyId] = input.policyId
             it[eventType] = input.eventType
@@ -65,7 +65,9 @@ object ClaimRepository {
             it[version] = 0
             it[createdAt] = at
             it[updatedAt] = at
-        }[Claims.id]
+        }
+        return if (insert.insertedCount == 0) null else insert[Claims.id]
+    }
 
     /** Меняет только заданные поля; [details] — уже объединённые с прежними. */
     fun update(claimId: Long, input: ClaimInput, details: JsonObject?) {

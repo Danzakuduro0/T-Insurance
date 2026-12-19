@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -55,12 +56,12 @@ fun PageTitle(text: String, centered: Boolean = false) {
 }
 
 @Composable
-fun Caption(text: String, modifier: Modifier = Modifier, color: Color = InsuranceColors.Muted) {
+fun Caption(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
     Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = color)
 }
 
 @Composable
-fun Label(text: String, modifier: Modifier = Modifier, color: Color = InsuranceColors.Ink) {
+fun Label(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurface) {
     Text(text, modifier, style = MaterialTheme.typography.labelLarge, color = color)
 }
 
@@ -71,7 +72,8 @@ fun ScreenBody(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
-        modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+        modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(start = 20.dp, top = 14.dp, end = 20.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(spacing),
         content = content,
     )
@@ -173,7 +175,12 @@ fun TextLink(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) InsuranceIcon(icon, 18.dp)
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = InsuranceColors.Blue)
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (LocalClientStyle.current) FontWeight.SemiBold else FontWeight.Normal,
+            color = MaterialTheme.colorScheme.primary,
+        )
     }
 }
 
@@ -196,7 +203,7 @@ fun ActionFooter(
             ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        InsuranceButton(text, onClick, secondary, enabled)
+        ClientButton(text, onClick, secondary, enabled)
         if (link != null) {
             TextLink(link, onLink, centered = true)
         }
@@ -235,10 +242,11 @@ fun Notice(text: String, icon: DrawableResource = Res.drawable.info_blue, blue: 
 
 @Composable
 fun SegmentedTabs(titles: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    val client = LocalClientStyle.current
     Row(
         Modifier.fillMaxWidth()
-            .background(InsuranceColors.Field, RoundedCornerShape(10.dp))
-            .padding(4.dp)
+            .background(if (client) Color(0xFFEFF1F5) else InsuranceColors.Field, RoundedCornerShape(if (client) 14.dp else 10.dp))
+            .padding(horizontal = 4.dp, vertical = if (client) 2.dp else 4.dp)
             .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -246,7 +254,7 @@ fun SegmentedTabs(titles: List<String>, selected: Int, onSelect: (Int) -> Unit) 
             Box(
                 Modifier.weight(1f)
                     .heightIn(min = MinTouchTarget)
-                    .clip(RoundedCornerShape(7.dp))
+                    .clip(RoundedCornerShape(if (client) 11.dp else 7.dp))
                     .background(if (selected == index) Color.White else Color.Transparent)
                     .selectable(selected == index, role = Role.Tab, onClick = { onSelect(index) })
                     .padding(horizontal = 4.dp, vertical = 6.dp),
@@ -258,7 +266,9 @@ fun SegmentedTabs(titles: List<String>, selected: Int, onSelect: (Int) -> Unit) 
                 Text(
                     title,
                     style = style,
-                    color = if (selected == index) InsuranceColors.Ink else InsuranceColors.Muted,
+                    fontWeight = if (client && selected == index) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (selected == index) MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = style.fontSize),
                 )
@@ -324,19 +334,20 @@ fun InsuranceCheckbox(
     text: String,
     checked: Boolean,
     onChange: (Boolean) -> Unit,
-) = InsuranceCheckbox(text, checked, Res.drawable.check_black, onChange)
+) = InsuranceCheckbox(text, checked, Res.drawable.check_black, onChange = onChange)
 
 @Composable
 fun InsuranceCheckbox(
     text: String,
     checked: Boolean,
     checkIcon: DrawableResource,
+    enabled: Boolean = true,
     onChange: (Boolean) -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = MinTouchTarget)
-            .toggleable(checked, role = Role.Checkbox, onValueChange = onChange),
+            .toggleable(checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

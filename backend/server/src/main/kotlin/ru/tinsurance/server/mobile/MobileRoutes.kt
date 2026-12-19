@@ -13,6 +13,7 @@ import ru.tinsurance.server.auth.AuthService
 import ru.tinsurance.server.auth.Channel
 import ru.tinsurance.server.auth.authRoutes
 import ru.tinsurance.server.auth.user
+import ru.tinsurance.server.common.ValidationException
 import ru.tinsurance.server.common.longParam
 import ru.tinsurance.server.files.FileAccessService
 import ru.tinsurance.server.files.UploadService
@@ -34,7 +35,10 @@ fun Route.mobileRoutes(auth: AuthService, claims: MobileClaimService, uploads: U
         }
         get(MobileApi.CLAIM) { call.respond(claims.details(call.user.userId, call.longParam("id"))) }
         patch(MobileApi.CLAIM) {
-            call.respond(claims.update(call.user.userId, call.longParam("id"), call.receive<UpdateClaimRequest>()))
+            val draftOnly = call.request.queryParameters["draftOnly"]?.let {
+                it.toBooleanStrictOrNull() ?: throw ValidationException("draftOnly: ожидается true или false")
+            } ?: false
+            call.respond(claims.update(call.user.userId, call.longParam("id"), call.receive<UpdateClaimRequest>(), draftOnly))
         }
         get(MobileApi.CLAIM_COMPLETENESS) { call.respond(claims.completeness(call.user.userId, call.longParam("id"))) }
         post(MobileApi.CLAIM_SUBMIT) { call.respond(claims.submit(call.user.userId, call.longParam("id"))) }

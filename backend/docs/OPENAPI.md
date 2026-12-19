@@ -13,14 +13,14 @@ UI и спецификация доступны без входа. Защищё�
 2. Для мобильного входа указать phone, password, device (installationId, platform). Для веб-входа — email и password. Демо-учётные записи описаны в README; нужны включённые демо-данные.
 3. Выполнить запрос, скопировать accessToken из ответа.
 4. Нажать Authorize: вставить токен без префикса Bearer в MobileBearer или OperatorBearer соответственно.
-5. Выполнить нужный запрос. Для dashboard, списка операторов и назначения нужен веб-токен ADMIN.
+5. Выполнить нужный запрос. Веб-токен ADMIN нужен для операций с пометкой ADMIN, включая повторное открытие и возврат ошибочно закрытого обращения.
 6. После истечения accessToken вызвать refresh с refreshToken. Новый accessToken снова вставить в Authorize; refreshToken одноразовый. Swagger не делает обновление автоматически.
 
 Try it out выполняет реальные операции с локальными вымышленными обращениями: отправку, замену файлов, отмену и другие действия.
 
 ## Контракт и архитектура
 
-Пакет server/openapi: SchemaRegistry строит схемы из kotlinx.serialization-дескрипторов DTO; ApiDocument собирает структуру; AuthOperations, MobileOperations и OperatorOperations описывают методы, параметры и ответы; OpenApiRoutes отдаёт спецификацию и UI. Адреса берутся из существующих MobileApi/OperatorApi. DTO, runtime-маршруты и фронтенд не изменены.
+Пакет server/openapi: SchemaRegistry строит схемы из kotlinx.serialization-дескрипторов DTO; ApiDocument собирает структуру; AuthOperations, MobileOperations и OperatorOperations описывают методы, параметры и ответы; OpenApiRoutes отдаёт спецификацию и UI. Адреса берутся из существующих MobileApi/OperatorApi. Снимок контракта доступен в [openapi.yaml](openapi.yaml).
 
 Сохраняются обязательность полей, nullable, перечисления, массивы, int64 и свободный JSON. Правила, зависящие от состояния обращения и БД, описаны в операциях/профильных документах; комплектность и лимиты документов получаются через event-types. null в PATCH означает отсутствие изменения. Спецификация не подменяет серверную валидацию.
 

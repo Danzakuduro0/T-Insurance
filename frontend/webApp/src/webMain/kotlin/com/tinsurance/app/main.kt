@@ -2,7 +2,6 @@ package com.tinsurance.app
 
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -21,8 +20,6 @@ fun main() {
             val unsubscribe = window.hashChangeEvent.addHandler { fragment = location.hash.removePrefix("#") }
             onDispose { unsubscribe() }
         }
-        key(fragment) {
-            WebApp(fragment, navigate = { location.hash = it })
-        }
+        WebApp(fragment, navigate = { location.hash = it })
     }
 }

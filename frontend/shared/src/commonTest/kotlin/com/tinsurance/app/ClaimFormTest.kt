@@ -66,6 +66,13 @@ class ClaimFormTest {
     }
 
     @Test
+    fun partiallyEnteredTimeStaysLocal() {
+        assertNull(eventAtIso(filled.copy(time = ""), TimeZone.UTC))
+        assertNull(eventAtIso(filled.copy(time = "1"), TimeZone.UTC))
+        assertNull(eventAtIso(filled.copy(time = "18:3"), TimeZone.UTC))
+    }
+
+    @Test
     fun filledFormHasNoErrors() {
         assertTrue(validateForm(filled, accident, later).isEmpty())
     }

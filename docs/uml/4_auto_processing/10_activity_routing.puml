@@ -13,21 +13,21 @@ note right
 end note
 
 if (Обязательный документ отсутствует?) then (да)
-  #FFE0B2:Направление: ADDITIONAL_DOCS;
+  :Направление: ADDITIONAL_DOCS; <<#FFE0B2>>
   :IN_ANALYSIS → NEEDS_INFO\nклиенту — список недостающих документов;
 else (нет)
   if (Любое фото: quality_acceptable = false?) then (да)
-    #FFE0B2:Направление: ADDITIONAL_DOCS;
+    :Направление: ADDITIONAL_DOCS; <<#FFE0B2>>
     :IN_ANALYSIS → NEEDS_INFO\nклиенту — переснять фото\n(BLURRY, LOW_LIGHT, OVEREXPOSED, …);
   else (нет)
     if (По фото получен ML_FAILED?) then (да)
-      #FFF59D:Направление: MANUAL_REVIEW;
+      :Направление: MANUAL_REVIEW; <<#FFF59D>>
       :Метка «Автоматический анализ недоступен»;
     elseif (damage_confidence ≥ threshold (0.65)?) then (да)
-      #C8E6C9:Направление: AUTO\n(в бэкенде — STANDARD);
+      :Направление: AUTO\n(в бэкенде — STANDARD); <<#C8E6C9>>
       :Результат ML — как справочная информация;
     else (нет)
-      #FFF59D:Направление: MANUAL_REVIEW;
+      :Направление: MANUAL_REVIEW; <<#FFF59D>>
       :Приоритет повышается до HIGH;
     endif
     :INSERT claim_decisions (решение системы);

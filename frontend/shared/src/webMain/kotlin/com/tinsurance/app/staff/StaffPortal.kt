@@ -26,7 +26,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.tinsurance.app.admin.AdminApp
+import com.tinsurance.app.admin.AdminRoute
+import com.tinsurance.app.admin.LiveAdminApp
 import com.tinsurance.app.data.StaffApiClient
 import com.tinsurance.app.operator.OperatorApp
 import com.tinsurance.app.ui.Caption
@@ -41,7 +42,7 @@ import com.tinsurance.app.ui.TextLink
 import ru.tinsurance.api.Role
 
 @Composable
-internal fun StaffPortal(onClient: () -> Unit) {
+internal fun StaffPortal(route: AdminRoute, onAdminNavigate: (AdminRoute) -> Unit, onClient: () -> Unit) {
     val auth = viewModel { StaffAuthViewModel(StaffApiClient(StaffBrowserStore)) }
     val state by auth.state.collectAsStateWithLifecycle()
 
@@ -54,7 +55,7 @@ internal fun StaffPortal(onClient: () -> Unit) {
                 }
             }
             is StaffAuthState.SignedOut -> StaffLoginScreen(current, auth::login, auth::retryRestore, onClient)
-            is StaffAuthState.SignedIn -> StaffCabinet(current, auth::logout, onClient)
+            is StaffAuthState.SignedIn -> StaffCabinet(current, auth, route, onAdminNavigate, onClient)
         }
     }
 }
@@ -88,7 +89,13 @@ private fun StaffLoginScreen(
 }
 
 @Composable
-private fun StaffCabinet(state: StaffAuthState.SignedIn, onLogout: () -> Unit, onClient: () -> Unit) {
+private fun StaffCabinet(
+    state: StaffAuthState.SignedIn,
+    auth: StaffAuthViewModel,
+    route: AdminRoute,
+    onAdminNavigate: (AdminRoute) -> Unit,
+    onClient: () -> Unit,
+) {
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 20.dp),
@@ -96,16 +103,20 @@ private fun StaffCabinet(state: StaffAuthState.SignedIn, onLogout: () -> Unit, o
         ) {
             Column(Modifier.weight(1f)) {
                 Label(state.user.fullName)
-                Caption("Демонстрационные данные")
+                Caption(if (state.user.role == Role.OPERATOR) "Оператор" else "Администратор")
             }
-            TextButton(onClick = onLogout, enabled = !state.signingOut) {
+            TextButton(onClick = auth::logout, enabled = !state.signingOut) {
                 Text(if (state.signingOut) "Выходим…" else "Выйти")
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (state.user.role) {
-                Role.OPERATOR -> OperatorApp(onClient = onClient)
-                Role.ADMIN -> AdminApp(onClient = onClient)
+                Role.OPERATOR -> if (!state.signingOut) {
+                    OperatorApp(auth.operatorApi, state.user, onClient, auth::sessionExpired)
+                }
+                Role.ADMIN -> if (!state.signingOut) {
+                    LiveAdminApp(auth.adminApi, state.user, route, onAdminNavigate, onClient, auth::sessionExpired)
+                }
                 Role.CLIENT -> Unit
             }
         }

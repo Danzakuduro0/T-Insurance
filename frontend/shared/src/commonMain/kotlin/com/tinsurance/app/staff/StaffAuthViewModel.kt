@@ -2,7 +2,9 @@ package com.tinsurance.app.staff
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.tinsurance.app.data.AdminApi
 import com.tinsurance.app.data.ApiException
+import com.tinsurance.app.data.OperatorWorkApi
 import com.tinsurance.app.data.StaffApiClient
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,6 +26,8 @@ internal sealed interface StaffAuthState {
 internal class StaffAuthViewModel(private val api: StaffApiClient) : ViewModel() {
     private val _state = MutableStateFlow<StaffAuthState>(StaffAuthState.Restoring)
     val state = _state.asStateFlow()
+    val operatorApi: OperatorWorkApi = api
+    val adminApi: AdminApi = api
 
     init {
         restore()
@@ -61,6 +65,14 @@ internal class StaffAuthViewModel(private val api: StaffApiClient) : ViewModel()
                 StaffAuthState.SignedOut(error.message)
             }
         }
+    }
+
+    suspend fun sessionExpired(message: String?) {
+        val current = _state.value as? StaffAuthState.SignedIn ?: return
+        if (current.signingOut) return
+
+        api.clearSession()
+        _state.value = StaffAuthState.SignedOut(message ?: "Сессия истекла. Войдите снова.")
     }
 
     private fun restore() {

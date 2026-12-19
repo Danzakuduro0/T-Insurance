@@ -19,9 +19,10 @@ import java.time.OffsetDateTime
  */
 object ClaimUpdater {
 
-    fun update(clientId: Long, claimId: Long, input: ClaimInput) {
+    fun update(clientId: Long, claimId: Long, input: ClaimInput, draftOnly: Boolean = false) {
         val claim = ClaimRepository.findOwned(clientId, claimId, forUpdate = true)
         val status = claim[Claims.status]
+        if (draftOnly && status != ClaimStatus.DRAFT) throw ConflictException("Обращение уже отправлено")
         if (status != ClaimStatus.DRAFT && status != ClaimStatus.NEEDS_INFO) {
             throw ConflictException("После отправки обращение можно только дополнить по запросу")
         }
