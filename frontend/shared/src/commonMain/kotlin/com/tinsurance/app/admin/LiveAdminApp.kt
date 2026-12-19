@@ -39,6 +39,7 @@ internal fun LiveAdminApp(
     onNavigate: (AdminRoute) -> Unit,
     onClient: () -> Unit,
     onSessionExpired: suspend (String?) -> Unit,
+    onLogout: () -> Unit,
 ) {
     val owner = remember(api, administrator.id) {
         object : ViewModelStoreOwner {
@@ -67,18 +68,30 @@ internal fun LiveAdminApp(
         }
     }
 
-    AdminLayout(route.screen, ::open, state.filters.search, { query ->
-        model.filter(OperatorQueueFilters(search = query))
-        onNavigate(AdminRoute.Queue)
-    }, onProfile = { profileOpen = true }, profileName = administrator.fullName, screens = LiveAdminScreens) {
+    AdminLayout(
+        route.screen, ::open, state.filters.search,
+        onSearch = { query ->
+            model.filter(OperatorQueueFilters(search = query))
+            if (route != AdminRoute.Queue) onNavigate(AdminRoute.Queue)
+        },
+        onProfile = { profileOpen = true },
+        profileName = administrator.fullName,
+        screens = LiveAdminScreens,
+        queueCount = (state.queue as? OperatorLoad.Ready)?.value?.total?.takeIf { state.filters == OperatorQueueFilters() },
+        onLogout = onLogout,
+    ) {
         when (route) {
-            AdminRoute.Overview -> AdminOverviewScreen(state.dashboard, directionNames, model::refreshDashboard) {
+            AdminRoute.Overview -> AdminOverviewScreen(
+                state.dashboard, directionNames, model::refreshDashboard,
+                onTeam = { onNavigate(AdminRoute.Team) },
+            ) {
                 model.filter(OperatorQueueFilters(status = ClaimStatus.QUEUED, assignment = QueueAssignment.UNASSIGNED))
                 onNavigate(AdminRoute.Queue)
             }
             AdminRoute.Queue -> AdminQueueScreen(
                 state.queue, state.filters, directionNames, model::filter, model::previousPage,
                 model::nextPage, model::refreshQueue, onOpen = { onNavigate(AdminRoute.Claim(it.id)) },
+                onDistribute = { onNavigate(AdminRoute.Team) },
                 onAssign = { item ->
                     model.select(item)
                     onNavigate(AdminRoute.Team)

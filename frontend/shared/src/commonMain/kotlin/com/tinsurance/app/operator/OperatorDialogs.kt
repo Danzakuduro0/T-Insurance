@@ -1,11 +1,9 @@
 package com.tinsurance.app.operator
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -14,12 +12,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.dialog
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import com.tinsurance.app.staff.*
 import com.tinsurance.app.ui.*
 import tinsurance.shared.generated.resources.*
 
@@ -39,73 +38,132 @@ internal fun OperatorCorrectionDialog(
     var chosenResult by rememberSaveable(claim.number, photo) { mutableStateOf<String?>(null) }
     var chosenDirection by rememberSaveable(claim.number, photo) { mutableStateOf<String?>(null) }
     var chosenPriority by rememberSaveable(claim.number, photo) { mutableStateOf<String?>(null) }
-    var reason by rememberSaveable(claim.number, photo) { mutableStateOf(current?.reason ?: DefaultCorrectionReason) }
-    val result = chosenResult ?: current?.result ?: "Вмятина"
+    var reason by rememberSaveable(claim.number, photo) {
+        mutableStateOf(current?.reason ?: if (live == null) DefaultCorrectionReason else "")
+    }
+    val before = current?.result ?: if (live == null && photo != 2) "Царапина" else ""
+    val result = chosenResult ?: current?.result ?: if (live == null) "Вмятина" else ""
     val direction = chosenDirection ?: current?.direction ?: claim.direction
     val priority = chosenPriority ?: current?.priority ?: claim.priority
     val editable = allowed && !submitting
-    val correction = PhotoCorrection(result, direction, priority, reason)
-    val canSave = if (live == null) reason.isNotBlank() && result.isNotBlank() else live.overrides(correction).isNotEmpty()
-    OperatorModal(onDismiss) {
-        Box(Modifier.fillMaxSize().pointerInput(onDismiss) { detectTapGestures { onDismiss() } }, contentAlignment = Alignment.CenterEnd) {
-            Column(
-                Modifier.widthIn(max = 480.dp).fillMaxWidth().fillMaxHeight().background(Color.White)
-                    .pointerInput(Unit) { detectTapGestures {} }.padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text("Исправить результат", style = MaterialTheme.typography.headlineSmall)
-                    Caption(if (live == null) "${claim.number} · Фото ${photo + 1}" else "${claim.number} · Решение по обращению")
-                    InsuranceCard(background = InsuranceColors.Field, border = null, padding = 16.dp, spacing = 8.dp) {
-                        if (live == null) {
-                            Caption("Автоматический результат")
-                            Label(if (photo == 2) "Анализ пока недоступен" else "Царапина · уверенность 64%")
-                            Caption(if (photo == 2) "Исходный файл сохранён без результата анализа" else "Определено моделью 17.10.2026 в 10:14")
-                        } else {
-                            Caption("Текущее решение")
-                            Label(live.current.result.ifBlank { "Повреждение не определено" })
-                            live.currentDamage?.confidence?.let { Caption("Уверенность модели ${(it * 100).toInt()}%") }
-                        }
-                    }
-                    val results = live?.damageTypes?.keys?.toList() ?: listOf("Царапина", "Вмятина", "Трещина", "Скол", "Нет повреждения")
-                    OperatorSelect(result, "Результат специалиста", results,
-                        { chosenResult = it.takeUnless { option -> option == current?.result } },
-                        Modifier.fillMaxWidth(), allowAll = false, label = "Результат специалиста *", enabled = editable)
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        val directionChoices = live?.directionCodes?.keys?.toList() ?: listOf("Ручная проверка", "Ремонт", "Оценка ущерба")
-                        OperatorSelect(direction, "Направление", directionChoices,
-                            { chosenDirection = it.takeUnless { option -> option == current?.direction } },
-                            Modifier.weight(1f), allowAll = false, label = "Направление", enabled = editable)
-                        OperatorSelect(priority, "Приоритет", listOf("Обычный", "Повышенный", "Высокий"),
-                            { chosenPriority = it.takeUnless { option -> option == current?.priority } },
-                            Modifier.weight(1f), allowAll = false, label = "Приоритет", enabled = editable)
-                    }
-                    InsuranceField("Причина изменения *", reason, { reason = it }, multiline = true,
-                        inputMinHeight = 104.dp, readOnly = submitting,
-                        error = if (reason.isBlank()) "Укажите причину изменения" else null)
-                    Caption("Сравнение результатов")
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val before = current?.result.orEmpty().ifBlank { if (live != null || photo == 2) "Не определено" else "Царапина" }
-                        OperatorBadge(before, Modifier.weight(185f))
-                        InsuranceIcon(Res.drawable.operator_arrow, 24.dp)
-                        OperatorBadge(result.ifBlank { "Не определено" }, Modifier.weight(199f), "warning")
-                    }
-                    OperatorNotice("Исходный результат сохранится в истории вместе с автором и причиной.")
-                    error?.let { OperatorNotice(it, warning = true) }
-                    if (onConfirm != null) {
-                        TextButton(onClick = onConfirm, enabled = allowed && !submitting) {
-                            Text("Подтвердить текущие решения")
-                        }
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.weight(144f)) { InsuranceButton("Отмена", onDismiss, secondary = true, enabled = !submitting) }
-                    Box(Modifier.weight(276f)) {
-                        val label = if (submitting) "Сохраняем…" else "Сохранить исправление"
-                        InsuranceButton(label, { onSave(correction) }, enabled = allowed && !submitting && canSave)
-                    }
-                }
+    val correction = PhotoCorrection(result, direction, priority, reason.trim())
+    val canSave = if (live == null) {
+        val changed = result != before || direction != claim.direction || priority != claim.priority
+        changed && reason.isNotBlank() && result.isNotBlank()
+    } else {
+        live.overrides(correction).isNotEmpty()
+    }
+    OperatorForm(
+        title = "Исправить результат",
+        context = if (live == null) "${claim.number} · Фото ${photo + 1}" else "${claim.number} · Решение по обращению",
+        submitLabel = if (submitting) "Сохраняем…" else "Сохранить исправление",
+        onSubmit = { onSave(correction) },
+        onDismiss = onDismiss,
+        canSubmit = allowed && canSave,
+        submitting = submitting,
+        sidePanel = true,
+        width = 488.dp,
+    ) {
+        CorrectionSource(photo, live)
+        val results = live?.damageTypes?.keys?.toList()
+            ?: listOf("Царапина", "Вмятина", "Трещина", "Скол", "Нет повреждения")
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FormLabel("Результат специалиста", required = true)
+            OperatorSelect(
+                result, "Результат специалиста", results,
+                { chosenResult = it.takeUnless { option -> option == current?.result } },
+                Modifier.fillMaxWidth(), allowAll = false, height = 46.dp, enabled = editable,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            val directionChoices = live?.directionCodes?.keys?.toList()
+                ?: listOf("Ручная проверка", "Проверка комплекта", "Ремонт", "Оценка ущерба")
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FormLabel("Направление")
+                OperatorSelect(
+                    direction, "Направление", directionChoices,
+                    { chosenDirection = it.takeUnless { option -> option == current?.direction } },
+                    allowAll = false, height = 46.dp, enabled = editable && directionChoices.isNotEmpty(),
+                )
             }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FormLabel("Приоритет")
+                OperatorSelect(
+                    priority, "Приоритет", listOf("Обычный", "Повышенный", "Высокий"),
+                    { chosenPriority = it.takeUnless { option -> option == current?.priority } },
+                    allowAll = false, height = 46.dp, enabled = editable,
+                )
+            }
+        }
+        OperatorTextArea(
+            "Причина изменения", reason, { reason = it }, editable,
+            error = "Укажите причину изменения".takeIf { reason.isBlank() },
+        )
+        val oldDirection = current?.direction ?: claim.direction
+        val oldPriority = current?.priority ?: claim.priority
+        if (result != before || (oldDirection == direction && oldPriority == priority)) {
+            ComparisonRow(before.ifBlank { "Не определено" }, result.ifBlank { "Не определено" })
+        }
+        if (direction != oldDirection) ComparisonRow(oldDirection.ifBlank { "Не задано" }, direction)
+        if (priority != oldPriority) ComparisonRow(oldPriority.ifBlank { "Не задан" }, priority)
+        FormHint("Исходный результат, автор и причина изменения останутся в истории обращения.", icon = Res.drawable.ic_history)
+        error?.let { OperatorNotice(it, warning = true) }
+        if (onConfirm != null) {
+            TextButton(onClick = onConfirm, enabled = editable) { Text("Подтвердить текущие решения") }
+        }
+    }
+}
+
+@Composable
+private fun CorrectionSource(photo: Int, live: OperatorDecisionOptions?) {
+    Row(
+        Modifier.fillMaxWidth().background(ClientColors.Field, RoundedCornerShape(15.dp)).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        if (live == null) {
+            OperatorPhoto(
+                Modifier.size(103.dp, 76.dp),
+                image = if (photo == 2) Res.drawable.operator_photo_dark else Res.drawable.operator_photo_door,
+            )
+        } else {
+            StaffIconBox(Res.drawable.ic_file)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Caption(if (live == null) "Результат модели" else "Текущее решение", color = ClientColors.Muted)
+            val title = if (live != null) live.current.result.ifBlank { "Повреждение не определено" }
+                else if (photo == 2) "Анализ недоступен" else "Царапина"
+            Text(title, style = MaterialTheme.typography.titleMedium, fontSize = 17.sp)
+            if (live != null) {
+                live.currentDamage?.confidence?.let { Caption("Уверенность модели ${(it * 100).toInt()}%") }
+            } else {
+                Caption(if (photo == 2) "Проверьте снимок вручную" else "Уверенность 64% · порог 75%")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ComparisonRow(before: String, after: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        val shape = RoundedCornerShape(13.dp)
+        Column(
+            Modifier.weight(1f).border(1.dp, ClientColors.Line, shape).padding(horizontal = 16.dp, vertical = 13.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Caption("Было", color = ClientColors.Muted)
+            Label(before, color = ClientColors.Ink)
+        }
+        StaffIcon(Res.drawable.ic_arrow, 21.dp, Color(0xFF93A0B2))
+        Column(
+            Modifier.weight(1f).background(ClientColors.BlueSoft, shape).padding(horizontal = 16.dp, vertical = 13.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Caption("Станет", color = ClientColors.Blue)
+            Label(after, color = ClientColors.Blue)
         }
     }
 }

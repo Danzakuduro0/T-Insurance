@@ -1,15 +1,11 @@
 package com.tinsurance.app.operator
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -17,8 +13,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -29,10 +23,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tinsurance.app.PlatformBackHandler
 import com.tinsurance.app.data.ApiException
 import com.tinsurance.app.data.OperatorClaimCommand
+import com.tinsurance.app.data.OperatorQueueFilters
 import com.tinsurance.app.data.OperatorWorkApi
 import com.tinsurance.app.data.QueueAssignment
 import com.tinsurance.app.rememberFileDownload
 import com.tinsurance.app.rememberPdfPreview
+import com.tinsurance.app.staff.*
 import com.tinsurance.app.ui.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -44,8 +40,13 @@ import tinsurance.shared.generated.resources.*
 
 @OptIn(ExperimentalResourceApi::class)
 @Composable
-fun OperatorApp(initialScreen: OperatorScreen = OperatorScreen.Queue, onClient: () -> Unit = {}, onDemo: (() -> Unit)? = null) {
-    val state = remember { OperatorState(historyPreview = initialScreen == OperatorScreen.History) }
+fun OperatorApp(
+    initialScreen: OperatorScreen = OperatorScreen.Queue,
+    onClient: () -> Unit = {},
+    onDemo: (() -> Unit)? = null,
+    state: OperatorState = remember { OperatorState(historyPreview = initialScreen == OperatorScreen.History) },
+    onSwitchDemoRole: (() -> Unit)? = null,
+) {
     var screenName by rememberSaveable { mutableStateOf(when (initialScreen) {
         OperatorScreen.Correction -> OperatorScreen.Materials.name
         OperatorScreen.Request -> OperatorScreen.Case.name
@@ -61,6 +62,9 @@ fun OperatorApp(initialScreen: OperatorScreen = OperatorScreen.Queue, onClient: 
     var mine by rememberSaveable { mutableStateOf(false) }
     var search by rememberSaveable { mutableStateOf("") }
     var info by remember { mutableStateOf<String?>(null) }
+    var availability by remember { mutableStateOf(OperatorAvailability.ONLINE) }
+    var seenEvents by remember { mutableIntStateOf(0) }
+    val notifications = state.events.values.flatten().filter { it.notification }
     var completing by remember { mutableStateOf(false) }
     var completionComment by rememberSaveable(number) { mutableStateOf("") }
     val screen = OperatorScreen.valueOf(screenName)
@@ -72,6 +76,10 @@ fun OperatorApp(initialScreen: OperatorScreen = OperatorScreen.Queue, onClient: 
     fun open(next: OperatorScreen) {
         overlay = null
         screenName = next.name
+    }
+    fun materials(index: Int) {
+        photo = index
+        open(OperatorScreen.Materials)
     }
     fun back() {
         when {
@@ -90,10 +98,13 @@ fun OperatorApp(initialScreen: OperatorScreen = OperatorScreen.Queue, onClient: 
     fun saveFile(index: Int) {
         scope.launch {
             try {
-                val resource = if (index == 4) "files/accident_notice.pdf" else "drawable/operator_photo_door.png"
-                val filename = if (index == 4) "Извещение_ДТП.pdf" else "${claim.number}_Фото_${index + 1}.jpg"
-                val mimeType = if (index == 4) "application/pdf" else "image/jpeg"
-                download(filename, mimeType, Res.readBytes(resource))
+                val name = "${claim.number}_Фото_${index + 1}"
+                when (index) {
+                    4 -> download("Извещение_ДТП.pdf", "application/pdf", Res.readBytes("files/accident_notice.pdf"))
+                    2 -> download("$name.png", "image/png", Res.readBytes("drawable/operator_photo_dark.png"))
+                    in 0..3 -> download("$name.jpg", "image/jpeg", Res.readBytes("drawable/operator_photo_door.png"))
+                    else -> return@launch
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) { info = "Не удалось скачать файл. Попробуйте ещё раз." }
@@ -101,8 +112,12 @@ fun OperatorApp(initialScreen: OperatorScreen = OperatorScreen.Queue, onClient: 
     }
 
     if (!inspection) PlatformBackHandler(overlay != null || screen != OperatorScreen.Queue, ::back)
-    InsuranceTheme {
+    StaffTheme {
         OperatorLayout(
+            account = StaffAccount(OperatorName, StaffRole.Operator, { info = "profile" },
+                availability = availability, onSwitchDemoRole = onSwitchDemoRole),
+            queueCount = state.claims.size.toLong(),
+            mineCount = state.claims.count { it.editable }.toLong(),
             mine = mine,
             search = search,
             onSearch = {
@@ -111,24 +126,41 @@ fun OperatorApp(initialScreen: OperatorScreen = OperatorScreen.Queue, onClient: 
             },
             onQueue = { mine = false; open(OperatorScreen.Queue) },
             onMine = { mine = true; open(OperatorScreen.Queue) },
-            onNotifications = { info = "notifications" },
+            onNotifications = { seenEvents = notifications.size; info = "notifications" },
+            unread = notifications.size - seenEvents,
             onHelp = { info = "help" },
-            onProfile = { info = "profile" },
         ) {
             ScreenTransition(screen, Modifier.fillMaxSize()) { displayedScreen ->
                 when (displayedScreen) {
-                    OperatorScreen.Queue -> OperatorQueueScreen(state.claims, search, mine,
-                        onOpen = { number = it; photo = 0; open(OperatorScreen.Case) }, onTake = ::take)
-                    OperatorScreen.Case -> OperatorCaseScreen(claim,
-                        onMaterials = { photo = it; open(OperatorScreen.Materials) },
+                    OperatorScreen.Queue -> OperatorQueueScreen(
+                        state.claims, search, mine,
+                        onOpen = { number = it; photo = 0; open(OperatorScreen.Case) }, onTake = ::take,
+                        onClearSearch = { search = "" }, onMineChange = { mine = it },
+                    )
+                    OperatorScreen.Case -> OperatorCaseScreen(
+                        claim, onMaterials = ::materials,
                         onHistory = { open(OperatorScreen.History) },
-                        onCorrect = { photo = 0; open(OperatorScreen.Materials); overlay = "correction" },
+                        onQueue = { open(OperatorScreen.Queue) },
+                        onCorrect = { materials(0); overlay = "correction" },
                         onRequest = { overlay = "request" }, onComplete = { completing = true },
-                        onTake = { take(number) }, onDownload = ::saveFile)
-                    OperatorScreen.Materials -> OperatorMaterialsScreen(claim, photo, state.correction(number, photo),
+                        onTake = { take(number) }, onDownload = ::saveFile,
+                        correctionFor = { state.correction(number, it) },
+                    )
+                    OperatorScreen.Materials -> OperatorMaterialsScreen(
+                        claim, photo, state.correction(number, photo),
                         onSelect = { photo = it }, onCorrect = { overlay = "correction" },
-                        onRequest = { overlay = "request" }, onDownload = ::saveFile)
-                    OperatorScreen.History -> OperatorHistoryScreen(claim, state.history(number))
+                        onRequest = { overlay = "request" }, onDownload = ::saveFile,
+                        onBack = { open(OperatorScreen.Case) }, onQueue = { open(OperatorScreen.Queue) },
+                        onHistory = { open(OperatorScreen.History) },
+                        onComplete = { completing = true }, onRequestMaterials = { overlay = "request" },
+                        correctionFor = { state.correction(number, it) },
+                    )
+                    OperatorScreen.History -> OperatorHistoryScreen(
+                        claim, state.history(number),
+                        onBack = { open(OperatorScreen.Case) }, onQueue = { open(OperatorScreen.Queue) },
+                        onMaterials = ::materials,
+                        onRequest = { overlay = "request" }, onComplete = { completing = true },
+                    )
                     OperatorScreen.Correction, OperatorScreen.Request -> Unit
                 }
             }
@@ -152,16 +184,16 @@ fun OperatorApp(initialScreen: OperatorScreen = OperatorScreen.Queue, onClient: 
             onDismissRequest = { info = null },
             title = { Text(when (info) { "profile" -> "Профиль оператора"; "notifications" -> "Уведомления"; "help" -> "Помощь"; else -> "Материалы" }) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     when (info) {
                         "profile" -> {
                             Label(OperatorName)
                             Caption("Оператор")
+                            OperatorAvailabilityOptions(availability, saving = false, error = null) { availability = it }
                             TextLink("К клиентскому приложению", onClient)
                             if (onDemo != null) TextLink("Выбор роли", onDemo)
                         }
                         "notifications" -> {
-                            val notifications = state.events.values.flatten().filter { it.notification }
                             if (notifications.isEmpty()) Caption("Новых уведомлений пока нет")
                             else notifications.forEach { Caption(it.comment, color = InsuranceColors.Ink) }
                         }
@@ -181,6 +213,7 @@ internal fun OperatorApp(
     operator: UserDto,
     onClient: () -> Unit,
     onSessionExpired: suspend (String?) -> Unit,
+    onLogout: () -> Unit,
 ) {
     val owner = remember(operator.id) {
         object : ViewModelStoreOwner {
@@ -243,7 +276,12 @@ internal fun OperatorApp(
         model.filter(state.filters.copy(assignment = assignment))
     }
 
+    val page = (state.page as? OperatorLoad.Ready)?.value
     OperatorLayout(
+        account = StaffAccount(operator.fullName, StaffRole.Operator, { dialog = "profile" },
+            availability = state.availability, onLogout = onLogout),
+        queueCount = page?.total?.takeIf { state.filters == OperatorQueueFilters() },
+        mineCount = page?.total?.takeIf { state.filters == OperatorQueueFilters(assignment = QueueAssignment.MINE) },
         mine = state.filters.assignment == QueueAssignment.MINE,
         search = state.filters.search,
         onSearch = { model.closeCard(); model.filter(state.filters.copy(search = it)) },
@@ -251,30 +289,19 @@ internal fun OperatorApp(
         onMine = { queue(QueueAssignment.MINE) },
         onNotifications = null,
         onHelp = { dialog = "Выберите обращение в очереди. В карточке доступны материалы и история." },
-        onProfile = { dialog = "profile" },
-        operatorName = operator.fullName,
     ) {
         when (val result = selection?.result) {
-            null -> {
-                val items = (state.page as? OperatorLoad.Ready)?.value?.items.orEmpty()
-                OperatorQueueScreen(
-                    claims = items.map { it.toOperatorClaim() },
-                    search = state.filters.search,
-                    mine = state.filters.assignment == QueueAssignment.MINE,
-                    onOpen = { number -> items.firstOrNull { it.claimNumber == number }?.let(model::openClaim) },
-                    onTake = { number ->
-                        items.firstOrNull { it.claimNumber == number && it.canTake }?.let {
-                            model.perform(it.id, OperatorClaimCommand.Take)
-                        }
-                    },
-                    server = state,
-                    onFilterChange = model::filter,
-                    onPrevious = model::previousPage,
-                    onNext = model::nextPage,
-                    onRetry = model::refreshQueue,
-                )
-            }
-            OperatorLoad.Loading, is OperatorLoad.Failed -> OperatorBody {
+            null -> OperatorQueueScreen(
+                state = state,
+                operatorId = operator.id,
+                onFilter = model::filter,
+                onPrevious = model::previousPage,
+                onNext = model::nextPage,
+                onRefresh = model::refreshQueue,
+                onOpen = model::openClaim,
+                onTake = { if (it.canTake) model.perform(it.id, OperatorClaimCommand.Take) },
+            )
+            OperatorLoad.Loading, is OperatorLoad.Failed -> StaffBody {
                 OperatorHeading(selection.number) {
                     TextButton(onClick = model::closeCard) { Text("К очереди") }
                 }
@@ -289,6 +316,9 @@ internal fun OperatorApp(
                 val claim = card.toOperatorClaim(directions)
                 val access = card.workAccess(operator.id)
                 val selectedFile = card.files.getOrNull(fileIndex)?.file
+                val request = { showDialog(OperatorWorkDialog.MATERIALS) }.takeIf { access.inReview }
+                val complete = { showDialog(OperatorWorkDialog.COMPLETE) }.takeIf { access.inReview }
+                val materials: (Int) -> Unit = { fileIndex = it; screen = OperatorScreen.Materials }
                 when (screen) {
                     OperatorScreen.Materials -> OperatorMaterialsScreen(
                         claim, fileIndex, correction = null, onSelect = { fileIndex = it },
@@ -298,6 +328,8 @@ internal fun OperatorApp(
                         onQualityReview = { showDialog(OperatorWorkDialog.PHOTO_QUALITY) }.takeIf { access.canEdit },
                         onDownload = { download(card, it) }, actionPending = submitting,
                         card = card, loadPhoto = { model.photoPreview(card.id, it) }, onBack = { screen = OperatorScreen.Case },
+                        onQueue = model::closeCard, onHistory = { screen = OperatorScreen.History },
+                        onRequestMaterials = request, onComplete = complete,
                         onOpenPdf = previewPdf?.let { open ->
                             { fileId -> open { model.attachment(card.id, fileId) } }
                         },
@@ -305,15 +337,15 @@ internal fun OperatorApp(
                     OperatorScreen.History -> OperatorHistoryScreen(
                         claim, remember(card, directions) { card.operatorHistory(directions) },
                         eventType = card.eventTypeName ?: "Обращение", onBack = { screen = OperatorScreen.Case },
-                        showClientEvents = true,
+                        showClientEvents = true, card = card, onQueue = model::closeCard,
+                        onMaterials = materials, onRequest = request, onComplete = complete, actionPending = submitting,
                         audit = { StaffAuditLog(card.id) { limit, offset -> model.audit(card.id, limit, offset) } },
                     )
                     else -> OperatorCaseScreen(
-                        claim, onMaterials = { fileIndex = it; screen = OperatorScreen.Materials },
+                        claim, onMaterials = materials,
                         onHistory = { screen = OperatorScreen.History },
                         onCorrect = { showDialog(OperatorWorkDialog.DECISION) }.takeIf { access.canEdit },
-                        onRequest = { showDialog(OperatorWorkDialog.MATERIALS) }.takeIf { access.inReview },
-                        onComplete = { showDialog(OperatorWorkDialog.COMPLETE) }.takeIf { access.inReview },
+                        onRequest = request, onComplete = complete,
                         onTake = { model.perform(card.id, OperatorClaimCommand.Take) }.takeIf { access.canTake },
                         onStart = { model.perform(card.id, OperatorClaimCommand.StartReview) }.takeIf { access.canStart },
                         onRelease = { showDialog(OperatorWorkDialog.RELEASE) }.takeIf { access.canEdit },
@@ -338,7 +370,7 @@ internal fun OperatorApp(
             onDismissRequest = { dialog = null },
             title = { Text(if (profile) "Профиль оператора" else "Информация") },
             text = {
-                if (profile) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (profile) Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Label(operator.fullName)
                     operator.email?.let { Caption(it) }
                     OperatorAvailabilityOptions(
@@ -379,11 +411,7 @@ private fun OperatorAvailabilityOptions(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     RadioButton(selected = selected, onClick = null, enabled = !saving)
-                    Text(when (option) {
-                        OperatorAvailability.ONLINE -> "На смене"
-                        OperatorAvailability.BREAK -> "Перерыв"
-                        OperatorAvailability.OFFLINE -> "Вне смены"
-                    })
+                    Text(option.shiftTitle())
                 }
             }
         }
@@ -394,6 +422,7 @@ private fun OperatorAvailabilityOptions(
 
 @Composable
 private fun OperatorLayout(
+    account: StaffAccount,
     mine: Boolean,
     search: String,
     onSearch: (String) -> Unit,
@@ -401,85 +430,17 @@ private fun OperatorLayout(
     onMine: () -> Unit,
     onNotifications: (() -> Unit)?,
     onHelp: () -> Unit,
-    onProfile: () -> Unit,
-    operatorName: String = OperatorName,
+    queueCount: Long?,
+    mineCount: Long?,
+    unread: Int = 0,
     content: @Composable () -> Unit,
 ) {
-    BoxWithConstraints(Modifier.fillMaxSize().background(OperatorBackground)
-        .windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
-        val workspaceWidth = maxWidth.coerceAtLeast(1280.dp)
-        Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) {
-            Row(Modifier.width(workspaceWidth).fillMaxHeight()) {
-                OperatorSidebar(mine, onQueue, onMine, onNotifications, onHelp, onProfile, operatorName)
-                Column(Modifier.weight(1f).fillMaxHeight()) {
-                    OperatorHeader(search, onSearch, onNotifications, onProfile, operatorName)
-                    Box(Modifier.weight(1f)) { content() }
-                }
-            }
+    val menu = buildList {
+        add(StaffNavItem("Очередь", Res.drawable.ic_queue, !mine, queueCount, onQueue))
+        add(StaffNavItem("Мои обращения", Res.drawable.ic_file, mine, mineCount, onMine))
+        if (onNotifications != null) {
+            add(StaffNavItem("Уведомления", Res.drawable.ic_bell, count = unread.toLong().takeIf { it > 0 }, onOpen = onNotifications))
         }
     }
-}
-
-@Composable
-private fun OperatorSidebar(
-    mine: Boolean,
-    onQueue: () -> Unit,
-    onMine: () -> Unit,
-    onNotifications: (() -> Unit)?,
-    onHelp: () -> Unit,
-    onProfile: () -> Unit,
-    operatorName: String,
-) {
-    Column(Modifier.width(208.dp).fillMaxHeight().background(Color.White).padding(horizontal = 16.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(32.dp).background(InsuranceColors.Yellow, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
-                Text("Т", style = MaterialTheme.typography.titleMedium)
-            }
-            Label("Страхование")
-        }
-        Spacer(Modifier.height(12.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.selectableGroup()) {
-            val icons = listOf(Res.drawable.operator_queue, Res.drawable.operator_file, Res.drawable.operator_bell, Res.drawable.operator_help)
-            val actions = listOf(onQueue, onMine, onNotifications, onHelp)
-            listOf("Очередь", "Мои обращения", "Уведомления", "Помощь").forEachIndexed { index, label ->
-                val action = actions[index] ?: return@forEachIndexed
-                val selected = index == if (mine) 1 else 0
-                Row(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(10.dp))
-                    .background(if (selected) OperatorSelected else Color.Transparent)
-                    .selectable(selected, role = Role.Tab, onClick = action).padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    InsuranceIcon(icons[index], 20.dp)
-                    Text(label, style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-        }
-        Spacer(Modifier.weight(1f))
-        Row(Modifier.fillMaxWidth().height(48.dp).clickable(role = Role.Button, onClickLabel = "Профиль оператора", onClick = onProfile),
-            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OperatorAvatar(operatorName)
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Caption(operatorName, color = InsuranceColors.Ink)
-                Text("Оператор", style = MaterialTheme.typography.labelSmall, color = InsuranceColors.Muted)
-            }
-        }
-    }
-}
-
-@Composable
-private fun OperatorHeader(
-    search: String,
-    onSearch: (String) -> Unit,
-    onNotifications: (() -> Unit)?,
-    onProfile: () -> Unit,
-    operatorName: String,
-) {
-    Row(Modifier.fillMaxWidth().height(64.dp).background(Color.White).padding(horizontal = 24.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        OperatorInput(search, onSearch, "Номер обращения или договора", Modifier.weight(650f), Res.drawable.operator_search, compact = true)
-        Spacer(Modifier.weight(280f))
-        if (onNotifications != null) OperatorIconButton(Res.drawable.operator_bell, "Уведомления", onNotifications, 22.dp)
-        Box(Modifier.clickable(role = Role.Button, onClickLabel = "Профиль", onClick = onProfile)) { OperatorAvatar(operatorName) }
-        Caption(operatorName, Modifier.width(150.dp), InsuranceColors.Ink)
-    }
+    StaffShell(account, menu, search, onSearch, onHelp, onNotifications, unread, content)
 }

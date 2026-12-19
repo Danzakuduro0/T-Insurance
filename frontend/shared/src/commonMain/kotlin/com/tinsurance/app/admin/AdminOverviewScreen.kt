@@ -1,7 +1,7 @@
 package com.tinsurance.app.admin
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -9,86 +9,82 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.tinsurance.app.operator.OperatorLoad
-import com.tinsurance.app.operator.OperatorRule
-import com.tinsurance.app.operator.OperatorTitle
-import com.tinsurance.app.operator.operatorDate
-import com.tinsurance.app.ui.*
-import org.jetbrains.compose.resources.painterResource
-import tinsurance.shared.generated.resources.*
-import ru.tinsurance.api.OperatorAvailability
+import androidx.compose.ui.unit.sp
+import com.tinsurance.app.operator.*
+import com.tinsurance.app.staff.*
+import com.tinsurance.app.ui.Caption
+import com.tinsurance.app.ui.ClientColors
+import com.tinsurance.app.ui.Label
+import org.jetbrains.compose.resources.DrawableResource
 import ru.tinsurance.api.operator.DashboardDto
 import kotlin.math.roundToLong
+import tinsurance.shared.generated.resources.*
 
 @Composable
-fun AdminOverviewScreen(state: AdminState, onDistribute: () -> Unit, onOpen: (String) -> Unit, onTasks: () -> Unit) {
+fun AdminOverviewScreen(
+    state: AdminState,
+    onDistribute: () -> Unit,
+    onOpen: (String) -> Unit,
+    onTasks: () -> Unit,
+    onQueue: () -> Unit,
+) {
     val queued = state.claims.count { !it.completed }
-    AdminBody(spacing = 12.dp) {
-        PageTitle("Обзор обработки · 17 октября")
+    val photoTasks = state.claims.count { it.status == "Проверка материалов" }
+    StaffBody {
+        OverviewTitle("17 октября 2026", onDistribute)
         if (queued > 40) {
-            InsuranceCard(background = InsuranceColors.AmberSoft, border = null, padding = 12.dp) {
-                Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    InsuranceIcon(Res.drawable.admin_alert, 24.dp)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Label("Очередь выше порога: $queued из 40", color = InsuranceColors.Amber)
-                        Caption("Текущая нагрузка выше выбранного порога. Приоритеты не изменены.")
-                    }
-                    Box(Modifier.width(252.dp).requiredHeight(48.dp)) {
-                        InsuranceButton("Распределить обращения", onDistribute)
-                    }
+            OverloadBanner("В очереди $queued при лимите 40", onQueue)
+        }
+        AdminMetrics("86", queued.toString(), "18 мин", "2 ч 10 мин", "12", 8L)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            DemoOverviewChart(Modifier.weight(1.86f))
+            OperatorLoads(state.operators.map { it.workload() }.filter { it.onShift }, onDistribute,
+                Modifier.weight(1f).heightIn(min = 296.dp))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            AttentionCard(state, onOpen, onQueue, Modifier.weight(1.86f))
+            StaffCard(Modifier.weight(1f).heightIn(min = 206.dp), spacing = 10.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    StaffIconBox(Res.drawable.ic_image)
+                    OperatorTitle("Анализ фото")
                 }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Label("Ожидают проверки · $photoTasks")
+                    Caption("Файлы сохранены. Операторы могут проверить фотографии вручную.")
+                }
+                DashboardLink("Перейти к задачам", onTasks)
             }
         }
-        AdminMetrics(listOf("Новые" to "86", "В очереди" to "$queued", "До начала" to "18 мин",
-            "До завершения" to "2 ч 10 мин", "Нужны уточнения" to "12", "Просрочены" to "8"))
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            InsuranceCard(Modifier.weight(760f), padding = 16.dp, spacing = 8.dp) {
-                OperatorTitle("Поступило и обработано")
-                Image(painterResource(Res.drawable.admin_workload_chart),
-                    "Поступило и обработано за 17 октября: поступления выше числа обработанных обращений",
-                    Modifier.fillMaxWidth().aspectRatio(728f / 160f), contentScale = ContentScale.Fit)
-                Row(Modifier.fillMaxWidth()) {
-                    listOf("08:00", "10:00", "12:00", "14:00", "16:00", "18:00", "20:00").forEach { time ->
-                        Text(time, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = InsuranceColors.Muted)
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(80.dp)) {
-                    Caption("● Поступило")
-                    Caption("● Обработано")
-                }
-            }
-            InsuranceCard(Modifier.weight(408f), padding = 16.dp, spacing = 16.dp, onClick = onDistribute) {
-                OperatorTitle("Загрузка операторов")
-                state.operators.take(3).forEach { OperatorLoadBar(it.name, it.active, it.capacity) }
-            }
+    }
+}
+
+@Composable
+private fun AttentionCard(state: AdminState, onOpen: (String) -> Unit, onQueue: () -> Unit, modifier: Modifier) {
+    StaffCard(modifier, padding = 0.dp, spacing = 0.dp) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            OperatorTitle("Требуют внимания")
+            DashboardLink("Все обращения", onQueue)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            InsuranceCard(Modifier.weight(760f), padding = 12.dp, spacing = 6.dp) {
-                OperatorTitle("Требуют внимания")
-                val widths = listOf(140f, 210f, 210f, 140f)
-                AdminTableRow(listOf("Обращение", "Клиент", "Проблема", "Ожидание"), widths,
-                    header = true, height = 24.dp)
-                listOf("ТС-10403", "ТС-10411", "ТС-10418").forEach { number ->
-                    state.claims.find { it.number == number }?.let { claim ->
-                        Box {
-                            InsuranceCard(border = null, padding = 0.dp, onClick = { onOpen(number) }) {
-                                AdminTableRow(listOf(claim.number, claim.client,
-                                    if (number == "ТС-10418") "Нужно уточнение" else "Просрочено", claim.waiting), widths, height = 24.dp)
-                            }
-                        }
-                    }
+        listOf("ТС-10403", "ТС-10411", "ТС-10418").forEachIndexed { index, number ->
+            val claim = state.claims.find { it.number == number } ?: return@forEachIndexed
+            if (index > 0) OperatorRule()
+            Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(number) }
+                .heightIn(min = 52.dp).padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(number, Modifier.weight(0.85f), color = ClientColors.Blue,
+                    style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                Caption(claim.client, Modifier.weight(1.4f), ClientColors.Ink)
+                Box(Modifier.weight(1.4f)) {
+                    if (claim.status == "Нужно уточнение") StaffPill(claim.status, "amber")
+                    else StaffPill("Просрочено", "red")
                 }
-            }
-            InsuranceCard(Modifier.weight(408f), background = InsuranceColors.BlueSoft, border = null,
-                padding = 12.dp, spacing = 8.dp) {
-                OperatorTitle("Анализ фото")
-                Text("3 задачи ожидают повтора · файлы сохранены", style = MaterialTheme.typography.bodyMedium)
-                Caption("Специалист может продолжить ручную проверку.")
-                InsuranceButton("Перейти к задачам", onTasks, secondary = true, compact = true)
+                Caption(claim.waiting, Modifier.weight(0.8f), ClientColors.Ink)
+                StaffIcon(Res.drawable.ic_chev, 16.dp, ClientColors.Muted)
             }
         }
     }
@@ -99,81 +95,155 @@ internal fun AdminOverviewScreen(
     state: OperatorLoad<DashboardDto>,
     directionNames: Map<String, String>,
     onRefresh: () -> Unit,
+    onTeam: () -> Unit,
     onDistribute: () -> Unit,
 ) {
-    AdminBody(spacing = 12.dp) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { PageTitle("Обзор обработки") }
-            Box(Modifier.width(130.dp)) {
-                InsuranceButton("Обновить", onRefresh, secondary = true, compact = true, enabled = state != OperatorLoad.Loading)
-            }
+    val dashboard = (state as? OperatorLoad.Ready)?.value
+    StaffBody {
+        OverviewTitle(dashboard?.generatedAt?.operatorDate(), onDistribute, onRefresh, state != OperatorLoad.Loading)
+        if (dashboard == null) {
+            StaffCard { AdminLoadMessage(state, "Загружаем метрики…", onRefresh) }
+            return@StaffBody
         }
-        when (state) {
-            is OperatorLoad.Ready -> DashboardContent(state.value, directionNames, onDistribute)
-            else -> AdminLoadMessage(state, "Загружаем метрики…", onRefresh)
+        if (dashboard.overloadWarning) {
+            OverloadBanner(
+                "Пороги на направление — ${dashboard.queuedThreshold} в очереди и ${dashboard.overdueThreshold} просроченных.",
+                onDistribute, dashboard.recommendations.map { it.message },
+            )
+        }
+        val metrics = dashboard.metrics
+        AdminMetrics(metrics.createdToday.toString(), dashboard.queues.sumOf { it.queued }.toString(),
+            metrics.averageFirstReviewSeconds.adminDuration(), metrics.averageCompletionSeconds.adminDuration(),
+            metrics.needsInfoTransitions.toString(), metrics.overdueClaims)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            QueueLoads(dashboard, directionNames, Modifier.weight(1.86f))
+            OperatorLoads(dashboard.operators.map { it.workload(directionNames) }, onTeam, Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-private fun DashboardContent(
-    dashboard: DashboardDto,
-    directionNames: Map<String, String>,
+private fun OverviewTitle(
+    date: String?,
     onDistribute: () -> Unit,
+    onRefresh: (() -> Unit)? = null,
+    refreshEnabled: Boolean = true,
 ) {
-    Caption("Данные на ${dashboard.generatedAt.operatorDate()}")
-    if (dashboard.overloadWarning) {
-        InsuranceCard(background = InsuranceColors.AmberSoft, border = null, padding = 12.dp, spacing = 6.dp) {
-            Label("Перегрузка очереди", color = InsuranceColors.Amber)
-            Caption("Пороги на направление — ${dashboard.queuedThreshold} в очереди и ${dashboard.overdueThreshold} просроченных.")
-            dashboard.recommendations.forEach { Caption(it.message, color = InsuranceColors.Ink) }
+    OperatorHeading("Обзор обработки") {
+        if (date != null) {
+            StaffIcon(Res.drawable.ic_calendar, 17.dp, ClientColors.Muted)
+            Caption(date)
+            Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(22.dp).background(ClientColors.Line))
         }
+        if (onRefresh != null) StaffButton("Обновить", onRefresh, enabled = refreshEnabled, icon = Res.drawable.ic_refresh)
+        StaffButton("Распределить обращения", onDistribute, primary = true, icon = Res.drawable.ic_team)
     }
-    val metrics = dashboard.metrics
-    AdminMetrics(listOf(
-        "Новые обращения сегодня" to metrics.createdToday.toString(),
-        "В очереди" to dashboard.queues.sumOf { it.queued }.toString(),
-        "На рассмотрении" to metrics.inReviewClaims.toString(),
-        "Просрочено" to metrics.overdueClaims.toString(),
-        "Среднее время до начала рассмотрения" to metrics.averageFirstReviewSeconds.adminDuration(),
-        "Запросы уточнений" to metrics.needsInfoTransitions.toString(),
-    ))
-    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        InsuranceCard(Modifier.weight(760f), padding = 16.dp, spacing = 12.dp) {
+}
+
+@Composable
+private fun OverloadBanner(description: String, onQueue: () -> Unit, recommendations: List<String> = emptyList()) {
+    val amber = ClientColors.Amber
+    Column(
+        Modifier.fillMaxWidth().background(ClientColors.AmberSoft, RoundedCornerShape(14.dp))
+            .padding(horizontal = 18.dp, vertical = 7.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            StaffIcon(Res.drawable.ic_alert, 20.dp, amber)
+            Text("Очередь выше порога", style = MaterialTheme.typography.bodySmall,
+                color = amber, fontWeight = FontWeight.SemiBold)
+            Caption(description, Modifier.weight(1f), amber)
+            DashboardLink("Открыть очередь", onQueue)
+        }
+        recommendations.forEach { Caption(it, Modifier.padding(start = 32.dp, bottom = 4.dp), amber) }
+    }
+}
+
+@Composable
+private fun AdminMetrics(
+    created: String,
+    queued: String,
+    firstReview: String,
+    completion: String,
+    requests: String,
+    overdue: Long,
+) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Metric("Новые сегодня", created, Res.drawable.ic_file, ClientColors.Blue)
+        Metric("В очереди", queued, Res.drawable.ic_queue, ClientColors.Blue)
+        Metric("До начала", firstReview, Res.drawable.ic_clock, Color(0xFF8873CB))
+        Metric("До завершения", completion, Res.drawable.ic_ok, ClientColors.Green)
+        Metric("Уточнения", requests, Res.drawable.ic_mail, ClientColors.Amber)
+        Metric("Просрочены", overdue.toString(), Res.drawable.ic_alert, ClientColors.Red, highlight = overdue > 0)
+    }
+}
+
+@Composable
+private fun RowScope.Metric(label: String, value: String, icon: DrawableResource, color: Color, highlight: Boolean = false) {
+    StaffCard(Modifier.weight(1f), padding = 14.dp, spacing = 8.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            StaffIcon(icon, 17.dp, color)
+            Text(label, color = ClientColors.Muted, style = MaterialTheme.typography.bodySmall, fontSize = 12.sp)
+        }
+        Text(value, style = MaterialTheme.typography.headlineSmall, fontSize = 24.sp, lineHeight = 30.sp,
+            color = if (highlight) ClientColors.Red else ClientColors.Ink)
+    }
+}
+
+@Composable
+private fun QueueLoads(dashboard: DashboardDto, directionNames: Map<String, String>, modifier: Modifier) {
+    val widths = listOf(170f, 85f, 75f, 104f, 134f)
+    val peak = dashboard.queues.maxOfOrNull { it.queued }?.coerceAtLeast(1) ?: 1L
+    StaffCard(modifier) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
             OperatorTitle("Нагрузка по направлениям")
-            val widths = listOf(190f, 90f, 80f, 100f, 150f)
-            AdminTableRow(listOf("Направление", "В очереди", "Срочные", "Просрочены", "Дольше всех с"), widths, header = true)
-            dashboard.queues.forEach { queue ->
-                val name = directionNames[queue.directionCode] ?: queue.directionCode
+            Caption("На рассмотрении · ${dashboard.metrics.inReviewClaims}")
+        }
+        AdminTableRow(listOf("Направление", "В очереди", "Срочные", "Просрочены", "Дольше всех с"), widths, header = true)
+        dashboard.queues.forEach { queue ->
+            val name = directionNames[queue.directionCode] ?: queue.directionCode
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 AdminTableRow(listOf(
                     if (queue.overloadWarning) "$name · перегрузка" else name,
                     queue.queued.toString(), queue.queuedUrgent.toString(), queue.overdue.toString(),
                     queue.oldestQueuedAt.operatorDate(),
-                ), widths, height = 48.dp)
-                OperatorRule()
-            }
-            if (dashboard.queues.isEmpty()) Caption("Очередей пока нет")
-            InsuranceButton("Распределить обращения", onDistribute, secondary = true, compact = true)
-        }
-        InsuranceCard(Modifier.weight(408f), padding = 16.dp, spacing = 16.dp) {
-            OperatorTitle("Загрузка операторов")
-            if (dashboard.operators.isEmpty()) Caption("Активных операторов пока нет")
-            dashboard.operators.forEach { operator ->
-                OperatorLoadBar(operator.fullName, operator.activeClaims, operator.maxActiveClaims,
-                    availabilityLabel = operator.availability.adminTitle(),
-                    onShift = operator.availability == OperatorAvailability.ONLINE)
+                ), widths, height = 40.dp)
+                Box(Modifier.fillMaxWidth().height(5.dp).background(ClientColors.Field, RoundedCornerShape(4.dp))) {
+                    Box(Modifier.fillMaxWidth((queue.queued.toFloat() / peak).coerceIn(0f, 1f))
+                        .fillMaxHeight().background(if (queue.overloadWarning) ClientColors.Red else ClientColors.Blue,
+                            RoundedCornerShape(4.dp)))
+                }
             }
         }
+        if (dashboard.queues.isEmpty()) Caption("Очередей пока нет")
     }
 }
 
 @Composable
-private fun AdminMetrics(metrics: List<Pair<String, String>>) {
-    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        metrics.forEach { (label, value) ->
-            InsuranceCard(Modifier.weight(1f), padding = 16.dp, spacing = 8.dp) {
-                Caption(label)
-                Text(value, style = MaterialTheme.typography.headlineSmall)
+private fun OperatorLoads(members: List<MemberLoad<*>>, onTeam: () -> Unit, modifier: Modifier) {
+    StaffCard(modifier, spacing = 18.dp) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
+            OperatorTitle("Загрузка операторов")
+            DashboardLink("Команда", onTeam)
+        }
+        if (members.isEmpty()) Caption("Активных операторов пока нет")
+        members.forEach { member ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                StaffAvatar(member.name, 35.dp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(member.name, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold)
+                        Caption("${member.active} / ${member.capacity}")
+                    }
+                    WorkloadBar(member)
+                }
+                Box(Modifier.width(68.dp), contentAlignment = Alignment.CenterEnd) {
+                    Caption(if (member.free > 0) member.free.places() else member.statusLabel,
+                        color = if (member.busy) ClientColors.Red else ClientColors.Muted)
+                }
             }
         }
     }
@@ -187,46 +257,4 @@ private fun Double?.adminDuration(): String {
         minutes < 60 -> "$minutes мин"
         else -> "${minutes / 60} ч ${minutes % 60} мин"
     }
-}
-
-@Composable
-private fun OperatorLoadBar(
-    name: String,
-    active: Int,
-    capacity: Int,
-    availabilityLabel: String? = null,
-    onShift: Boolean = true,
-) {
-    val available = (capacity - active).coerceAtLeast(0)
-    val color = when {
-        !onShift -> InsuranceColors.Muted
-        available == 0 -> InsuranceColors.Red
-        active * 2 >= capacity -> InsuranceColors.Yellow
-        else -> InsuranceColors.Green
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(name, Modifier.weight(280f), style = MaterialTheme.typography.bodyMedium)
-            Label("$active / $capacity", Modifier.weight(84f))
-        }
-        Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(InsuranceColors.Field)) {
-            Box(Modifier.fillMaxWidth((active.toFloat() / capacity.coerceAtLeast(1)).coerceIn(0f, 1f))
-                .fillMaxHeight().background(color, RoundedCornerShape(4.dp)))
-        }
-        val capacityLabel = when {
-            !onShift -> null
-            available == 0 -> "Нет свободных мест"
-            else -> "$available ${places(available)}"
-        }
-        Text(listOfNotNull(availabilityLabel, capacityLabel).joinToString(" · "),
-            style = MaterialTheme.typography.labelSmall, color = InsuranceColors.Muted)
-    }
-}
-
-private fun places(count: Int) = when {
-    count % 100 in 11..14 -> "мест"
-    count % 10 == 1 -> "место"
-    count % 10 in 2..4 -> "места"
-    else -> "мест"
 }

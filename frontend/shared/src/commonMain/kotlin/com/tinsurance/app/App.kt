@@ -16,11 +16,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tinsurance.app.admin.AdminApp
 import com.tinsurance.app.admin.AdminScreen
+import com.tinsurance.app.admin.AdminState
 import com.tinsurance.app.client.*
 import com.tinsurance.app.demo.DemoLoginScreen
 import com.tinsurance.app.demo.DemoRole
 import com.tinsurance.app.operator.OperatorApp
 import com.tinsurance.app.operator.OperatorScreen
+import com.tinsurance.app.operator.OperatorState
 import com.tinsurance.app.ui.*
 import io.github.vinceglb.filekit.PlatformFile
 import io.github.vinceglb.filekit.dialogs.FileKitMode
@@ -56,6 +58,16 @@ fun App(
         else -> DemoRole.Client.name
     }) }
     var demoClient by rememberSaveable { mutableStateOf(initialDemoClient) }
+    // Состояния учебных кабинетов живут между переключениями ролей и не создаются для клиента.
+    val adminDemo by remember { lazy { AdminState() } }
+    val operatorDemo by remember(initialOperatorScreen) {
+        lazy { OperatorState(historyPreview = initialOperatorScreen == OperatorScreen.History) }
+    }
+    var switched by rememberSaveable { mutableStateOf(false) }
+    fun switchDemoRole(next: DemoRole) {
+        switched = true
+        role = next.name
+    }
     fun client() {
         demoClient = false
         role = DemoRole.Client.name
@@ -67,9 +79,17 @@ fun App(
                 role = selected.name
             }
             DemoRole.Admin.name ->
-                AdminApp(initialAdminScreen ?: AdminScreen.Overview, onClient = ::client, onDemo = { role = "Demo" })
+                AdminApp(
+                    initialScreen = if (switched) AdminScreen.Overview else initialAdminScreen ?: AdminScreen.Overview,
+                    state = adminDemo, onClient = ::client, onDemo = { role = "Demo" },
+                    onSwitchDemoRole = { switchDemoRole(DemoRole.Operator) },
+                )
             DemoRole.Operator.name ->
-                OperatorApp(initialOperatorScreen ?: OperatorScreen.Queue, onClient = ::client, onDemo = { role = "Demo" })
+                OperatorApp(
+                    initialScreen = if (switched) OperatorScreen.Queue else initialOperatorScreen ?: OperatorScreen.Queue,
+                    state = operatorDemo, onClient = ::client, onDemo = { role = "Demo" },
+                    onSwitchDemoRole = { switchDemoRole(DemoRole.Admin) },
+                )
             else ->
                 ClientApp(
                     showStatusBar, initialScreen, demoClient, networkAvailable,

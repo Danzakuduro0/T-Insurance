@@ -1,18 +1,15 @@
 package com.tinsurance.app.staff
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,7 +18,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -34,8 +30,6 @@ import com.tinsurance.app.ui.Caption
 import com.tinsurance.app.ui.InsuranceButton
 import com.tinsurance.app.ui.InsuranceCard
 import com.tinsurance.app.ui.InsuranceField
-import com.tinsurance.app.ui.InsuranceTheme
-import com.tinsurance.app.ui.Label
 import com.tinsurance.app.ui.PageTitle
 import com.tinsurance.app.ui.ScreenBody
 import com.tinsurance.app.ui.TextLink
@@ -46,7 +40,7 @@ internal fun StaffPortal(route: AdminRoute, onAdminNavigate: (AdminRoute) -> Uni
     val auth = viewModel { StaffAuthViewModel(StaffApiClient(StaffBrowserStore)) }
     val state by auth.state.collectAsStateWithLifecycle()
 
-    InsuranceTheme {
+    StaffTheme {
         when (val current = state) {
             StaffAuthState.Restoring -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -96,29 +90,15 @@ private fun StaffCabinet(
     onAdminNavigate: (AdminRoute) -> Unit,
     onClient: () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Label(state.user.fullName)
-                Caption(if (state.user.role == Role.OPERATOR) "Оператор" else "Администратор")
-            }
-            TextButton(onClick = auth::logout, enabled = !state.signingOut) {
-                Text(if (state.signingOut) "Выходим…" else "Выйти")
-            }
-        }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (state.user.role) {
-                Role.OPERATOR -> if (!state.signingOut) {
-                    OperatorApp(auth.operatorApi, state.user, onClient, auth::sessionExpired)
-                }
-                Role.ADMIN -> if (!state.signingOut) {
-                    LiveAdminApp(auth.adminApi, state.user, route, onAdminNavigate, onClient, auth::sessionExpired)
-                }
-                Role.CLIENT -> Unit
-            }
-        }
+    if (state.signingOut) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Выходим…") }
+        return
+    }
+    when (state.user.role) {
+        Role.OPERATOR -> OperatorApp(auth.operatorApi, state.user, onClient, auth::sessionExpired, auth::logout)
+        Role.ADMIN -> LiveAdminApp(
+            auth.adminApi, state.user, route, onAdminNavigate, onClient, auth::sessionExpired, auth::logout,
+        )
+        Role.CLIENT -> Unit
     }
 }

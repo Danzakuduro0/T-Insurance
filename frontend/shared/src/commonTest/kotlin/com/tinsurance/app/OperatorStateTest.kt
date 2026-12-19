@@ -16,6 +16,15 @@ class OperatorStateTest {
     }
 
     @Test
+    fun queueSearchMatchesClientNameIgnoringCaseAndOuterSpaces() {
+        val claims = operatorDemoClaims()
+        val byName = QueueFilter(query = "  кРыЛоВ  ", tab = 2)
+        assertEquals(listOf("ТС-10431"), filterClaims(claims, byName).map { it.number })
+        assertTrue(filterClaims(claims, byName.copy(tab = 1)).isEmpty())
+        assertEquals(claims, filterClaims(claims, QueueFilter(query = "  ")))
+    }
+
+    @Test
     fun colleagueClaimsStayReadOnlyEvenWhenActionsAreCalledDirectly() {
         val state = OperatorState()
         val original = state.claim("ТС-10420")

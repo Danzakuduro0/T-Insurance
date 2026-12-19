@@ -1,18 +1,11 @@
 package com.tinsurance.app.operator
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.unit.dp
-import com.tinsurance.app.ui.Caption
-import com.tinsurance.app.ui.InsuranceField
 import com.tinsurance.app.ui.SegmentedTabs
 import ru.tinsurance.api.operator.OperatorFileDto
 import ru.tinsurance.api.operator.PhotoQualityReviewRequest
+import tinsurance.shared.generated.resources.*
 
 @Composable
 internal fun PhotoQualityDialog(
@@ -28,27 +21,25 @@ internal fun PhotoQualityDialog(
     }
     var reason by rememberSaveable(file.file.id) { mutableStateOf("") }
     val valid = allowed && !submitting && reason.trim().length in 1..4000 && file.qualityReview?.acceptable != acceptable
-    AlertDialog(
-        onDismissRequest = { if (!submitting) onDismiss() },
-        title = { Text("Оценить качество фото") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Caption(file.file.fileLabel)
-                file.analysis?.let { Caption("Автоматическая проверка · ${it.qualityOk.qualityLabel()}") }
-                SegmentedTabs(listOf("Подходит", "Непригодно"), if (acceptable) 0 else 1) {
-                    if (!submitting) acceptable = it == 0
-                }
-                InsuranceField("Причина оценки", reason, { reason = it }, multiline = true, readOnly = submitting)
-                error?.let { OperatorNotice(it, warning = true) }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onSave(PhotoQualityReviewRequest(acceptable, reason.trim())) }, enabled = valid) {
-                Text(if (submitting) "Сохраняем…" else "Сохранить оценку")
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !submitting) { Text("Отмена") } },
-    )
+    OperatorForm(
+        title = "Оценить качество фото",
+        context = file.file.fileLabel,
+        submitLabel = if (submitting) "Сохраняем…" else "Сохранить оценку",
+        onSubmit = { onSave(PhotoQualityReviewRequest(acceptable, reason.trim())) },
+        onDismiss = onDismiss,
+        canSubmit = valid,
+        submitting = submitting,
+    ) {
+        file.analysis?.let { FormHint("Автоматическая проверка · ${it.qualityOk.qualityLabel()}", icon = Res.drawable.ic_image) }
+        SegmentedTabs(listOf("Подходит", "Непригодно"), if (acceptable) 0 else 1) {
+            if (allowed && !submitting) acceptable = it == 0
+        }
+        OperatorTextArea(
+            "Причина оценки", reason, { reason = it }, allowed && !submitting,
+            error = "Не более 4000 символов".takeIf { reason.trim().length > 4000 },
+        )
+        error?.let { OperatorNotice(it, warning = true) }
+    }
 }
 
 internal fun Boolean.qualityLabel(): String = if (this) "Подходит" else "Непригодно"

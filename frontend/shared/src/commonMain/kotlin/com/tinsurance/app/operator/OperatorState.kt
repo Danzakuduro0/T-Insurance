@@ -35,10 +35,11 @@ data class QueueFilter(
     val tab: Int = 0,
 )
 
-fun filterClaims(claims: List<OperatorClaim>, filter: QueueFilter): List<OperatorClaim> =
-    claims.filter { claim ->
-        val query = filter.query.trim()
-        (query.isEmpty() || claim.number.contains(query, true) || claim.policy.contains(query, true)) &&
+fun filterClaims(claims: List<OperatorClaim>, filter: QueueFilter): List<OperatorClaim> {
+    val query = filter.query.trim()
+    return claims.filter { claim ->
+        (query.isEmpty() || claim.number.contains(query, true) || claim.policy.contains(query, true) ||
+            claim.client.contains(query, true)) &&
             (filter.status.isEmpty() || claim.status == filter.status) &&
             (filter.priority.isEmpty() || claim.priority == filter.priority) &&
             (filter.period.isEmpty() || when (filter.period) {
@@ -54,6 +55,7 @@ fun filterClaims(claims: List<OperatorClaim>, filter: QueueFilter): List<Operato
                 else -> true
             }
     }
+}
 
 data class PhotoCorrection(
     val result: String,
@@ -185,12 +187,13 @@ const val DefaultCorrectionReason = "На фото видна деформаци
 fun operatorDemoClaims(): List<OperatorClaim> {
     val first = listOf(
         OperatorClaim("ТС-10428", "Kia Rio 2019", "TEST-0421", "На рассмотрении", "Повышенный", "2 ч 15 мин", OperatorName),
-        OperatorClaim("ТС-10431", "Hyundai Solaris", "TEST-0783", "В очереди", "Обычный", "32 мин"),
-        OperatorClaim("ТС-10420", "Skoda Octavia", "TEST-7713", "В работе у коллеги", "Обычный", "1 ч 40 мин", "Иван Петров"),
-        OperatorClaim("ТС-10418", "Lada Vesta", "TEST-3378", "Нужно уточнение", "Высокий", "5 ч 10 мин"),
-        OperatorClaim("ТС-10416", "Renault Duster", "TEST-9931", "Проверка материалов", "Обычный", "3 ч 5 мин", "Мария Орлова"),
+        OperatorClaim("ТС-10431", "Hyundai Solaris", "TEST-0783", "В очереди", "Обычный", "32 мин", client = "Сергей Крылов"),
+        OperatorClaim("ТС-10420", "Skoda Octavia", "TEST-7713", "В работе у коллеги", "Обычный", "1 ч 40 мин", "Иван Петров", "Олег Романов"),
+        OperatorClaim("ТС-10418", "Lada Vesta", "TEST-3378", "Нужно уточнение", "Высокий", "5 ч 10 мин", client = "Дмитрий Николаев"),
+        OperatorClaim("ТС-10416", "Renault Duster", "TEST-9931", "Проверка материалов", "Обычный", "3 ч 5 мин", "Мария Орлова", "Алина Громова"),
     )
     // 47 учебных записей: работают все десять страниц, а счётчики вычисляются по данным.
+    val clients = listOf("Ольга Кузнецова", "Игорь Петров", "Павел Волков", "Антон Зотов", "Марина Соколова")
     return first + List(42) { index ->
         OperatorClaim(
             number = "ТС-${10370 + index}",
@@ -204,6 +207,7 @@ fun operatorDemoClaims(): List<OperatorClaim> {
                 index < 15 -> OperatorName
                 else -> "Мария Орлова"
             },
+            client = clients[index % clients.size],
             day = if (index < 12) 17 else 10,
         )
     }

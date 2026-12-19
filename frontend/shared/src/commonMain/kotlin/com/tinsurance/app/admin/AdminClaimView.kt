@@ -27,6 +27,7 @@ import com.tinsurance.app.operator.operatorHistory
 import com.tinsurance.app.operator.toOperatorClaim
 import com.tinsurance.app.rememberFileDownload
 import com.tinsurance.app.rememberPdfPreview
+import com.tinsurance.app.staff.StaffBody
 import com.tinsurance.app.ui.PageTitle
 import kotlinx.coroutines.launch
 import ru.tinsurance.api.operator.ClaimCard
@@ -49,7 +50,7 @@ internal fun AdminClaimView(
         is OperatorLoad.Ready -> AdminClaimContent(
             updatedCard ?: card.value, directions, model, onQueue, onUpdated = { updatedCard = it },
         )
-        else -> AdminBody {
+        else -> StaffBody {
             PageTitle("Карточка обращения")
             TextButton(onClick = onQueue) { Text("К очереди") }
             AdminLoadMessage(card, "Загружаем карточку…") { attempt++ }
@@ -118,6 +119,7 @@ private fun AdminClaimContent(
             claim, fileIndex, correction = null, onSelect = { fileIndex = it }, onCorrect = null, onRequest = null,
             onDownload = ::download, card = card, loadPhoto = { model.attachment(card.id, it) },
             onBack = { screen = OperatorScreen.Case },
+            onQueue = onQueue, onHistory = { screen = OperatorScreen.History },
             actionPending = submitting,
             onQualityReview = {
                 actionError = null
@@ -128,6 +130,7 @@ private fun AdminClaimContent(
         OperatorScreen.History -> OperatorHistoryScreen(
             claim, remember(card, directions) { card.operatorHistory(directions) },
             eventType = card.eventTypeName ?: "Обращение", onBack = { screen = OperatorScreen.Case },
+            card = card, onQueue = onQueue, onMaterials = { fileIndex = it; screen = OperatorScreen.Materials },
             showClientEvents = true,
             audit = { StaffAuditLog(card.id) { limit, offset -> model.audit(card.id, limit, offset) } },
         )
