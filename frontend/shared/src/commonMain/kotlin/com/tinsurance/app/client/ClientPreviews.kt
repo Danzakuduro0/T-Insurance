@@ -7,6 +7,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import ru.tinsurance.api.ClaimStatus
 import ru.tinsurance.api.PolicyDto
+import ru.tinsurance.api.Role
+import ru.tinsurance.api.UserDto
 import ru.tinsurance.api.mobile.ClaimListItem
 import ru.tinsurance.api.mobile.NotificationDto
 
@@ -58,6 +60,14 @@ fun CompletedPreview() = App(true, ClientScreen.Completed)
 @Composable
 fun NotificationsPreview() = App(true, ClientScreen.Notifications)
 
+@Preview(name = "Мои полисы", widthDp = 390, heightDp = 844)
+@Composable
+fun PoliciesPreview() = App(true, ClientScreen.Policies)
+
+@Preview(name = "Профиль", widthDp = 390, heightDp = 844)
+@Composable
+fun ProfilePreview() = App(true, ClientScreen.Profile)
+
 private fun previewClaim(
     id: Long,
     number: String,
@@ -83,21 +93,6 @@ private fun previewClaim(
 /** Список обращений для @Preview: в превью нет backend и входа. */
 val PreviewClaims =
     ClaimsState(
-        policies =
-            listOf(
-                PolicyDto(
-                    id = 1,
-                    policyNumber = "TEST-0421",
-                    product = "KASKO",
-                    insuredObject =
-                        buildJsonObject {
-                            put("make", "Kia")
-                            put("model", "Rio")
-                        },
-                    validFrom = "2026-01-01",
-                    validTo = "2026-12-31",
-                )
-            ),
         claims =
             listOf(
                 previewClaim(1, "ТС-10428", ClaimStatus.IN_REVIEW, "На рассмотрении", "17"),
@@ -113,6 +108,42 @@ val PreviewClaims =
                 previewClaim(4, "ТС-10386", ClaimStatus.COMPLETED, "Обработка завершена", "10"),
             ),
     )
+
+val PreviewPolicies = PoliciesState(
+    items = listOf(
+        PolicyDto(
+            id = 1,
+            policyNumber = "TEST-0421",
+            product = "KASKO",
+            insuredObject = buildJsonObject {
+                put("make", "Kia")
+                put("model", "Rio")
+            },
+            validFrom = "2026-01-01",
+            validTo = "2026-12-31",
+        ),
+        PolicyDto(
+            id = 2,
+            policyNumber = "TEST-0783",
+            product = "KASKO",
+            insuredObject = buildJsonObject {
+                put("make", "Hyundai")
+                put("model", "Solaris")
+            },
+            validFrom = "2026-01-01",
+            validTo = "2026-12-31",
+        ),
+    ),
+    loading = false,
+)
+
+val PreviewProfile = UserDto(
+    id = 1,
+    role = Role.CLIENT,
+    fullName = "Анна Смирнова",
+    phone = null,
+    email = "anna@example.test",
+)
 
 /** Уведомления для @Preview. */
 val PreviewNotifications =

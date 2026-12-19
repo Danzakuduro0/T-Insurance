@@ -54,23 +54,21 @@ fun AdminApp(
                             search = it
                             open(AdminScreen.Queue)
                         }, onNotifications = { info = "notifications" }, onProfile = { info = "profile" })
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
-                            key(screen) {
-                                when (screen) {
-                                    AdminScreen.Overview -> AdminOverviewScreen(state,
-                                        onDistribute = { distribute(state.unassigned.map { it.number }) },
-                                        onOpen = { distribute(listOf(it)) }, onTasks = {
-                                            open(AdminScreen.Queue)
-                                            queueStatus = "Проверка материалов"
-                                        })
-                                    AdminScreen.Team -> AdminTeamScreen(state, selected,
-                                        onAssigned = { info = "Обращения переназначены. Изменения записаны в журнал." })
-                                    AdminScreen.Rules -> AdminRulesScreen(state.rules, state::saveRules,
-                                        onSaved = { info = "Правила сохранены для новых обращений." })
-                                    AdminScreen.Queue -> AdminQueueScreen(state.claims, search, { search = it }, queueStatus,
-                                        onAssign = { distribute(listOf(it)) })
-                                    AdminScreen.Journal -> AdminJournalScreen(state.events)
-                                }
+                        ScreenTransition(screen, Modifier.weight(1f).fillMaxWidth()) { displayedScreen ->
+                            when (displayedScreen) {
+                                AdminScreen.Overview -> AdminOverviewScreen(state,
+                                    onDistribute = { distribute(state.unassigned.map { it.number }) },
+                                    onOpen = { distribute(listOf(it)) }, onTasks = {
+                                        open(AdminScreen.Queue)
+                                        queueStatus = "Проверка материалов"
+                                    })
+                                AdminScreen.Team -> AdminTeamScreen(state, selected,
+                                    onAssigned = { info = "Обращения переназначены. Изменения записаны в журнал." })
+                                AdminScreen.Rules -> AdminRulesScreen(state.rules, state::saveRules,
+                                    onSaved = { info = "Правила сохранены для новых обращений." })
+                                AdminScreen.Queue -> AdminQueueScreen(state.claims, search, { search = it }, queueStatus,
+                                    onAssign = { distribute(listOf(it)) })
+                                AdminScreen.Journal -> AdminJournalScreen(state.events)
                             }
                         }
                     }

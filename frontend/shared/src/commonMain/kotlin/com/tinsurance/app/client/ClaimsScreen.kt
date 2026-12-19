@@ -20,6 +20,7 @@ import tinsurance.shared.generated.resources.*
 @Composable
 fun ClaimsScreen(
     state: ClaimsState,
+    policy: PolicyDto?,
     tab: Int,
     onTab: (Int) -> Unit,
     onNew: () -> Unit,
@@ -30,7 +31,7 @@ fun ClaimsScreen(
     ScreenBody(spacing = 10.dp) {
         PageTitle("Обращения")
         InsuranceButton("Сообщить о случае", onNew)
-        state.policies.firstOrNull()?.let { policy ->
+        if (policy != null) {
             InsuranceCard(background = InsuranceColors.Field, border = null, onClick = onPolicies) {
                 InfoRow(
                     Res.drawable.car_small,

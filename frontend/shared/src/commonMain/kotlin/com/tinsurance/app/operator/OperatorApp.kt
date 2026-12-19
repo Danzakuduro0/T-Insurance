@@ -102,8 +102,8 @@ fun OperatorApp(initialScreen: OperatorScreen = OperatorScreen.Queue, onClient: 
                             search = it
                             if (it.isNotBlank()) open(OperatorScreen.Queue)
                         }, onNotifications = { info = "notifications" }, onProfile = { info = "profile" })
-                        Box(Modifier.weight(1f)) {
-                            when (screen) {
+                        ScreenTransition(screen, Modifier.weight(1f).fillMaxWidth()) { displayedScreen ->
+                            when (displayedScreen) {
                                 OperatorScreen.Queue -> OperatorQueueScreen(state.claims, search, mine,
                                     onOpen = { number = it; photo = 0; open(OperatorScreen.Case) }, onTake = ::take)
                                 OperatorScreen.Case -> OperatorCaseScreen(claim,

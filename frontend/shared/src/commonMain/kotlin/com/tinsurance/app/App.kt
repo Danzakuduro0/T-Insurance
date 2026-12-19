@@ -1,17 +1,13 @@
 package com.tinsurance.app
 
-import androidx.compose.foundation.background
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -58,13 +54,28 @@ fun App(
         else -> DemoRole.Client.name
     }) }
     var demoClient by rememberSaveable { mutableStateOf(false) }
-    fun client() { demoClient = false; role = DemoRole.Client.name }
-    when (role) {
-        "Demo" -> DemoLoginScreen { selected -> demoClient = selected == DemoRole.Client; role = selected.name }
-        DemoRole.Admin.name -> AdminApp(initialAdminScreen ?: AdminScreen.Overview, onClient = ::client, onDemo = { role = "Demo" })
-        DemoRole.Operator.name -> OperatorApp(initialOperatorScreen ?: OperatorScreen.Queue, onClient = ::client, onDemo = { role = "Demo" })
-        else -> ClientApp(showStatusBar, initialScreen, demoClient,
-            onOperator = { role = DemoRole.Operator.name }, onAdmin = { role = DemoRole.Admin.name }, onDemo = { role = "Demo" })
+    fun client() {
+        demoClient = false
+        role = DemoRole.Client.name
+    }
+    ScreenTransition(role, Modifier.fillMaxSize(), exit = ExitTransition.None) { displayedRole ->
+        when (displayedRole) {
+            "Demo" -> DemoLoginScreen { selected ->
+                demoClient = selected == DemoRole.Client
+                role = selected.name
+            }
+            DemoRole.Admin.name ->
+                AdminApp(initialAdminScreen ?: AdminScreen.Overview, onClient = ::client, onDemo = { role = "Demo" })
+            DemoRole.Operator.name ->
+                OperatorApp(initialOperatorScreen ?: OperatorScreen.Queue, onClient = ::client, onDemo = { role = "Demo" })
+            else ->
+                ClientApp(
+                    showStatusBar, initialScreen, demoClient,
+                    onOperator = { role = DemoRole.Operator.name },
+                    onAdmin = { role = DemoRole.Admin.name },
+                    onDemo = { role = "Demo" },
+                )
+        }
     }
 }
 
@@ -91,21 +102,24 @@ private fun ClientApp(
         val shownDraft = if (claimNumber == "ТС-10429") draft else demoDraft
         val inspection = LocalInspectionMode.current
         val client = viewModel { ClientViewModel() }
+        val previewMode = inspection || demo
         // В @Preview нет backend: показываем пример списка без входа.
-        val claims = if (inspection || demo) PreviewClaims else client.claims
+        val claims = if (previewMode) PreviewClaims else client.claims
+        val policies = if (previewMode) PreviewPolicies else client.policies
+        val profile = if (previewMode) PreviewProfile else client.user
         var demoNotifications by remember { mutableStateOf(PreviewNotifications) }
-        val notifications = if (inspection || demo) demoNotifications else client.notifications
+        val notifications = if (previewMode) demoNotifications else client.notifications
         // Открыто настоящее обращение из списка; иначе экраны показывают сценарий макета.
-        val realClaim = !inspection && !demo && client.claim.id != null
+        val realClaim = !previewMode && client.claim.id != null
         // Вошли под настоящим пользователем: форма нового обращения работает с API.
-        val realForm = !inspection && !demo && client.user != null
-        val claimPolicy = claims.policies.find { it.id == client.claim.details?.policyId }
+        val realForm = !previewMode && profile != null
+        val claimPolicy = policies.items.find { it.id == client.claim.details?.policyId }
         // Опрос уведомлений раз в 5 секунд, пока пользователь вошёл и приложение на экране:
         // в свёрнутом приложении и фоновой вкладке не тратим сеть.
         val lifecycleOwner = LocalLifecycleOwner.current
         val currentScreen by rememberUpdatedState(screen)
-        LaunchedEffect(client.user, lifecycleOwner) {
-            if (inspection || demo || client.user == null) return@LaunchedEffect
+        LaunchedEffect(client.user, lifecycleOwner, previewMode) {
+            if (!realForm) return@LaunchedEffect
             lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
                     delay(NotificationPollMillis)
@@ -116,10 +130,20 @@ private fun ClientApp(
                 }
             }
         }
-        LaunchedEffect(screen, client.user) {
-            if (inspection || demo || client.user == null) return@LaunchedEffect
+        LaunchedEffect(screen, client.user, previewMode) {
+            if (!realForm) return@LaunchedEffect
             when (screen) {
-                ClientScreen.Claims -> { client.loadClaims(); client.refreshUnreadCount() }
+                ClientScreen.Claims -> {
+                    client.loadClaims()
+                    client.loadPolicies()
+                    client.refreshUnreadCount()
+                }
+                ClientScreen.Policies -> {
+                    client.loadPolicies()
+                    client.refreshUnreadCount()
+                }
+                ClientScreen.Profile -> client.refreshUnreadCount()
+                ClientScreen.Contract -> if (policies.items.isEmpty() && policies.error == null) client.loadPolicies()
                 ClientScreen.Notifications -> client.loadNotifications()
                 // Шаг 4 формы: при каждом открытии — свежая проверка полноты.
                 ClientScreen.Review -> if (client.claim.details?.status == ClaimStatus.DRAFT) client.loadReview()
@@ -143,16 +167,19 @@ private fun ClientApp(
         val scope = rememberCoroutineScope()
 
         fun open(next: ClientScreen) {
-            if (next == screen) return
+            if (next.name == screenName) return
             history = history + screenName
             screenName = next.name
         }
 
-        fun home() {
-            history = emptyList()
-            screenName = ClientScreen.Claims.name
+        fun selectTab(tab: ClientScreen) {
+            if (tab.name == screenName) return
+            history = if (tab == ClientScreen.Claims) emptyList() else listOf(ClientScreen.Claims.name)
+            screenName = tab.name
             editingReview = false
         }
+
+        fun home() = selectTab(ClientScreen.Claims)
 
         fun back() {
             if (history.isEmpty()) home()
@@ -160,6 +187,11 @@ private fun ClientApp(
                 screenName = history.last()
                 history = history.dropLast(1)
             }
+        }
+
+        fun logout() {
+            home()
+            client.logout()
         }
 
         fun edit(next: ClientScreen) {
@@ -308,412 +340,409 @@ private fun ClientApp(
             }
         }
 
-        if (!inspection) PlatformBackHandler(history.isNotEmpty(), ::back)
-        BoxWithConstraints(
-            Modifier.fillMaxSize()
-                .background(if (showStatusBar) InsuranceColors.Field else Color.White)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .imePadding(),
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            // Рамка «телефона» — только для сравнения с макетом; иначе раскладка по ширине окна.
-            val windowWidth = if (showStatusBar) WindowWidth.Compact else WindowWidth.of(maxWidth)
-            val frameSize =
-                if (showStatusBar) {
-                    Modifier.widthIn(max = 390.dp).heightIn(max = 844.dp)
-                } else {
-                    Modifier.widthIn(max = windowWidth.contentMaxWidth)
-                }
-            CompositionLocalProvider(LocalWindowWidth provides windowWidth) {
-            Column(
-                frameSize
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(if (showStatusBar) 24.dp else 0.dp))
-                    .background(Color.White)
-            ) {
-                if (showStatusBar) PreviewStatusBar()
-                if (!inspection && !demo && client.user == null) {
-                    // Есть сохранённый вход: ждём ответа сервера, а не мигаем формой входа.
-                    if (client.restoring) ScreenBody { Caption("Входим…") }
+        if (!inspection) {
+            PlatformBackHandler(profile != null && history.isNotEmpty(), ::back)
+        }
+        val selectedTab = when (screen) {
+            ClientScreen.Policies, ClientScreen.Profile -> screen
+            ClientScreen.Notifications -> when (history.lastOrNull()) {
+                ClientScreen.Policies.name -> ClientScreen.Policies
+                ClientScreen.Profile.name -> ClientScreen.Profile
+                else -> ClientScreen.Claims
+            }
+            else -> ClientScreen.Claims
+        }
+        ClientFrame(
+            showStatusBar = showStatusBar,
+            screen = screen.takeIf { profile != null },
+            selectedTab = selectedTab,
+            onSelectTab = ::selectTab,
+            signedOut = {
+                ScreenTransition(client.restoring, Modifier.fillMaxSize()) { restoring ->
+                    if (restoring) ScreenBody { Caption("Входим…") }
                     else LoginScreen(client.login, client::login, onOperator, onAdmin, onDemo)
-                    return@Column
                 }
-                when (screen) {
-                    ClientScreen.Claims,
-                    ClientScreen.Notifications ->
-                        BrandHeader({ open(ClientScreen.Notifications) }, { dialog = "profile" }, unread = notifications.unreadCount)
-                    ClientScreen.Contract -> BackHeader("", ::back, step = 1)
-                    ClientScreen.Event -> BackHeader("", ::back, step = 2)
-                    ClientScreen.Materials -> BackHeader("", ::back, step = 3)
-                    ClientScreen.Review -> BackHeader("", ::back, step = 4)
-                    ClientScreen.PhotoQuality -> BackHeader("Проверка качества фото", ::back)
-                    ClientScreen.Sent -> BackHeader("Отправка обращения", ::home)
-                    ClientScreen.Reply -> BackHeader("Дополните обращение", ::back)
-                    // У настоящего обращения номер с сервера: новое обращение в списке ещё не открывали.
-                    else ->
-                        BackHeader(
-                            "Обращение № ${client.claim.details?.claimNumber?.takeIf { realClaim } ?: claimNumber}",
-                            ::back,
+            },
+        ) { displayedScreen ->
+            if (profile == null) return@ClientFrame
+            when (displayedScreen) {
+                ClientScreen.Claims,
+                ClientScreen.Policies,
+                ClientScreen.Profile ->
+                    BrandHeader(
+                        profileName = profile.fullName,
+                        onNotifications = { open(ClientScreen.Notifications) },
+                        onProfile = { selectTab(ClientScreen.Profile) },
+                        unread = notifications.unreadCount,
+                    )
+                ClientScreen.Notifications -> BackHeader("Страхование", ::back)
+                ClientScreen.Contract -> BackHeader("", ::back, step = 1)
+                ClientScreen.Event -> BackHeader("", ::back, step = 2)
+                ClientScreen.Materials -> BackHeader("", ::back, step = 3)
+                ClientScreen.Review -> BackHeader("", ::back, step = 4)
+                ClientScreen.PhotoQuality -> BackHeader("Проверка качества фото", ::back)
+                ClientScreen.Sent -> BackHeader("Отправка обращения", ::home)
+                ClientScreen.Reply -> BackHeader("Дополните обращение", ::back)
+                // У настоящего обращения номер с сервера: новое обращение в списке ещё не открывали.
+                else ->
+                    BackHeader(
+                        "Обращение № ${client.claim.details?.claimNumber?.takeIf { realClaim } ?: claimNumber}",
+                        ::back,
+                    )
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when (displayedScreen) {
+                    ClientScreen.Claims ->
+                        ClaimsScreen(
+                            state = claims,
+                            policy = policies.items.firstOrNull(),
+                            tab = claimsTab,
+                            onTab = { claimsTab = it },
+                            onNew = {
+                                if (realForm) client.startNewClaim()
+                                open(ClientScreen.Contract)
+                            },
+                            onOpen = ::openListedClaim,
+                            onPolicies = { selectTab(ClientScreen.Policies) },
+                            onRetry = { if (!demo) client.loadClaims() },
                         )
-                }
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    key(screen) {
-                        when (screen) {
-                            ClientScreen.Claims ->
-                                ClaimsScreen(
-                                    state = claims,
-                                    tab = claimsTab,
-                                    onTab = { claimsTab = it },
-                                    onNew = {
-                                        if (realForm) client.startNewClaim()
-                                        open(ClientScreen.Contract)
-                                    },
-                                    onOpen = ::openListedClaim,
-                                    onPolicies = { dialog = "policies" },
-                                    onRetry = { if (!demo) client.loadClaims() },
-                                )
-                            ClientScreen.Contract ->
-                                if (realForm)
-                                    DraftContractScreen(
-                                        client.draft,
-                                        claims.policies,
-                                        client.claim.details?.claimNumber,
-                                        client::updateForm,
-                                    )
-                                else ContractScreen(draft) { dialog = "policy" }
-                            ClientScreen.Event ->
-                                if (realForm) DraftEventScreen(client.draft, client::updateForm)
-                                else EventScreen(draft, errors) { dialog = "participants" }
-                            ClientScreen.Materials -> {
-                                val details = client.claim.details
-                                if (realForm && details != null)
-                                    DraftMaterialsScreen(
-                                        details,
-                                        client.draft.selectedType?.documents.orEmpty(),
-                                        client.reply,
-                                        onPickFiles = { doc ->
-                                            uploadTarget = UploadTarget(doc.documentType, doc.name)
-                                            pickFiles()
-                                        },
-                                        onTakePhoto = { doc ->
-                                            uploadTarget = UploadTarget(doc.documentType, doc.name)
-                                            takePhoto()
-                                        },
-                                        onDelete = { file -> client.deleteDraftFile(file.id) },
-                                    )
-                                else if (realForm)
-                                    ScreenBody { LoadingOrError(client.claim, client::reloadClaim) }
-                                else
-                                    MaterialsScreen(
-                                        tab = materialTab,
-                                        onTab = { materialTab = it },
-                                        attachments = attachments,
-                                        photoReplaced = photoReplaced,
-                                        formatError = formatError,
-                                        onUpload = pickFiles,
-                                        onPhoto = { dark ->
-                                            if (dark) open(ClientScreen.PhotoQuality)
-                                            else dialog = "photo"
-                                        },
-                                        onRemove = { file ->
-                                            attachments = attachments.filterNot { it === file }
-                                            photoReplaced = attachments.any { it.isPhoto }
-                                        },
-                                        onDocument = { saveDocument(false) },
-                                    )
-                            }
-                            ClientScreen.PhotoQuality -> {
-                                val details = client.claim.details
-                                if (realForm && details != null)
-                                    DraftPhotoQualityScreen(
-                                        details,
-                                        client.draft.selectedType?.documents.orEmpty(),
-                                        client.reply,
-                                        onPickFiles = { doc ->
-                                            uploadTarget = UploadTarget(doc.documentType, doc.name)
-                                            pickFiles()
-                                        },
-                                        onTakePhoto = { doc ->
-                                            uploadTarget = UploadTarget(doc.documentType, doc.name)
-                                            takePhoto()
-                                        },
-                                        onDelete = { file -> client.deleteDraftFile(file.id) },
-                                    )
-                                else PhotoQualityScreen()
-                            }
-                            ClientScreen.Review -> {
-                                val details = client.claim.details
-                                if (realForm && details != null)
-                                    DraftReviewScreen(
-                                        details,
-                                        client.draft.selectedType,
-                                        claimPolicy,
-                                        client.review,
-                                        confirmed = reviewConfirmed,
-                                        onConfirm = { reviewConfirmed = it },
-                                        onEdit = ::edit,
-                                    )
-                                else
-                                    ReviewScreen(
-                                        draft,
-                                        if (photoReplaced) 1 + attachments.count { it.isPhoto } else 4,
-                                        1 + attachments.count { !it.isPhoto },
-                                        ::edit,
-                                    )
-                            }
-                            ClientScreen.Sent ->
-                                if (realClaim) DraftSentScreen(client.claim, client::reloadClaim)
-                                else SentScreen(claimNumber)
-                            ClientScreen.Progress ->
-                                if (realClaim)
-                                    ClaimProgressScreen(
-                                        client.claim,
-                                        claimPolicy,
-                                        onMaterials = { dialog = "materials" },
-                                        onDetails = { dialog = "details" },
-                                        onRetry = client::reloadClaim,
-                                    )
-                                else
-                                    ProgressScreen(
-                                        shownDraft,
-                                        repliedClaim == claimNumber,
-                                        onMaterials = { dialog = "materials" },
-                                        onDetails = { dialog = "details" },
-                                        onReply = { open(ClientScreen.Reply) },
-                                    )
-                            ClientScreen.Request ->
-                                if (realClaim) ClaimRequestScreen(client.claim, client::reloadClaim)
-                                else RequestScreen()
-                            ClientScreen.Reply ->
-                                if (realClaim)
-                                    ClaimReplyScreen(
-                                        client.claim,
-                                        client.reply,
-                                        replyFields,
-                                        onField = { name, value ->
-                                            replyFields = replyFields + (name to value)
-                                        },
-                                        onPickFiles = { item ->
-                                            uploadTarget = UploadTarget.of(item)
-                                            pickFiles()
-                                        },
-                                        onTakePhoto = { item ->
-                                            uploadTarget = UploadTarget.of(item)
-                                            takePhoto()
-                                        },
-                                        onRequest = ::back,
-                                        onRetry = client::reloadClaim,
-                                    )
-                                else
-                                    ReplyScreen(
-                                        draft,
-                                        claimNumber,
-                                        attachments.lastOrNull { it.isPhoto },
-                                        onRequest = { open(ClientScreen.Request) },
-                                        onUpload = pickFiles,
-                                        onDocument = { saveDocument(false) },
-                                    )
-                            ClientScreen.Completed ->
-                                if (realClaim)
-                                    ClaimCompletedScreen(client.claim, client::reloadClaim)
-                                else CompletedScreen { saveDocument(true) }
-                            ClientScreen.Notifications ->
-                                NotificationsScreen(
-                                    notifications,
-                                    claims.claims.associate { it.id to it.claimNumber },
-                                    onReadAll = { if (demo) readDemoNotification() else client.markAllRead() },
-                                    onOpen = { item ->
-                                        if (demo) readDemoNotification(item.id) else client.markRead(item.id)
-                                        val claimId = item.claimId ?: return@NotificationsScreen
-                                        val listed = claims.claims.find { it.id == claimId }
-                                        if (listed != null) openListedClaim(listed)
-                                        else if (!demo) { client.openClaim(claimId); open(ClientScreen.Progress) }
-                                    },
-                                    onMore = { if (!demo) client.loadMoreNotifications() },
-                                    onRetry = { if (!demo) client.loadNotifications() },
-                                )
-                        }
-                    }
-                }
-                when (screen) {
-                    ClientScreen.Claims,
-                    ClientScreen.Progress,
-                    ClientScreen.Notifications ->
-                        ClientNavigation(
-                            notificationsSelected = screen == ClientScreen.Notifications,
-                            onClaims = ::home,
-                            onPolicies = { dialog = "policies" },
-                            onNotifications = { open(ClientScreen.Notifications) },
-                            onProfile = { dialog = "profile" },
-                            unread = notifications.unreadCount,
+                    ClientScreen.Policies ->
+                        PoliciesScreen(policies, client::loadPolicies)
+                    ClientScreen.Profile ->
+                        ProfileScreen(
+                            user = profile,
+                            notificationsEnabled = draft.notifications,
+                            onNotificationsChange = { draft.notifications = it },
+                            onLogout = if (realForm) ::logout else null,
+                            onDemo = onDemo,
                         )
                     ClientScreen.Contract ->
                         if (realForm)
-                            ActionFooter(
-                                if (client.draft.saving) "Сохраняем…" else "Продолжить",
-                                { client.saveContract { continueForm(ClientScreen.Event) } },
-                                enabled = !client.draft.saving && !client.draft.loading,
+                            DraftContractScreen(
+                                client.draft,
+                                policies,
+                                client.claim.details?.claimNumber,
+                                client::updateForm,
+                                client::loadPolicies,
                             )
-                        else ActionFooter("Продолжить", { continueForm(ClientScreen.Event) })
+                        else ContractScreen(draft) { dialog = "policy" }
                     ClientScreen.Event ->
-                        if (realForm)
-                            ActionFooter(
-                                if (client.draft.saving) "Сохраняем…" else "К материалам",
-                                { client.saveEvent { continueForm(ClientScreen.Materials) } },
-                                enabled = !client.draft.saving,
+                        if (realForm) DraftEventScreen(client.draft, client::updateForm)
+                        else EventScreen(draft, errors) { dialog = "participants" }
+                    ClientScreen.Materials -> {
+                        val details = client.claim.details
+                        if (realForm && details != null)
+                            DraftMaterialsScreen(
+                                details,
+                                client.draft.selectedType?.documents.orEmpty(),
+                                client.reply,
+                                onPickFiles = { doc ->
+                                    uploadTarget = UploadTarget(doc.documentType, doc.name)
+                                    pickFiles()
+                                },
+                                onTakePhoto = { doc ->
+                                    uploadTarget = UploadTarget(doc.documentType, doc.name)
+                                    takePhoto()
+                                },
+                                onDelete = { file -> client.deleteDraftFile(file.id) },
+                            )
+                        else if (realForm)
+                            ScreenBody { LoadingOrError(client.claim, client::reloadClaim) }
+                        else
+                            MaterialsScreen(
+                                tab = materialTab,
+                                onTab = { materialTab = it },
+                                attachments = attachments,
+                                photoReplaced = photoReplaced,
+                                formatError = formatError,
+                                onUpload = pickFiles,
+                                onPhoto = { dark ->
+                                    if (dark) open(ClientScreen.PhotoQuality)
+                                    else dialog = "photo"
+                                },
+                                onRemove = { file ->
+                                    attachments = attachments.filterNot { it === file }
+                                    photoReplaced = attachments.any { it.isPhoto }
+                                },
+                                onDocument = { saveDocument(false) },
+                            )
+                    }
+                    ClientScreen.PhotoQuality -> {
+                        val details = client.claim.details
+                        if (realForm && details != null)
+                            DraftPhotoQualityScreen(
+                                details,
+                                client.draft.selectedType?.documents.orEmpty(),
+                                client.reply,
+                                onPickFiles = { doc ->
+                                    uploadTarget = UploadTarget(doc.documentType, doc.name)
+                                    pickFiles()
+                                },
+                                onTakePhoto = { doc ->
+                                    uploadTarget = UploadTarget(doc.documentType, doc.name)
+                                    takePhoto()
+                                },
+                                onDelete = { file -> client.deleteDraftFile(file.id) },
+                            )
+                        else PhotoQualityScreen()
+                    }
+                    ClientScreen.Review -> {
+                        val details = client.claim.details
+                        if (realForm && details != null)
+                            DraftReviewScreen(
+                                details,
+                                client.draft.selectedType,
+                                claimPolicy,
+                                client.review,
+                                confirmed = reviewConfirmed,
+                                onConfirm = { reviewConfirmed = it },
+                                onEdit = ::edit,
                             )
                         else
-                            ActionFooter(
-                                "К материалам",
-                                {
-                                    errors = validateEvent(draft)
-                                    if (errors.isEmpty()) continueForm(ClientScreen.Materials)
-                                },
+                            ReviewScreen(
+                                draft,
+                                if (photoReplaced) 1 + attachments.count { it.isPhoto } else 4,
+                                1 + attachments.count { !it.isPhoto },
+                                ::edit,
                             )
-                    ClientScreen.Materials ->
-                        if (realForm)
-                            ActionFooter(
-                                if (client.reply.uploading) "Загружаем файлы…" else "Проверить материалы",
-                                {
-                                    // Есть отклонённые или ещё проверяемые фото — сначала экран 05.
-                                    val docs = client.draft.selectedType?.documents.orEmpty()
-                                    val toReview = client.claim.details?.photosToReview(docs).orEmpty()
-                                    if (toReview.isNotEmpty()) open(ClientScreen.PhotoQuality)
-                                    else continueForm(ClientScreen.Review)
-                                },
-                                enabled = !client.reply.uploading,
-                            )
-                        else
-                            ActionFooter(
-                                if (loadingFiles) "Добавляем файлы…" else "Проверить материалы",
-                                {
-                                    if (photoReplaced) continueForm(ClientScreen.Review)
-                                    else open(ClientScreen.PhotoQuality)
-                                },
-                                enabled = !loadingFiles,
-                            )
-                    ClientScreen.PhotoQuality ->
-                        if (realForm)
-                            ActionFooter(
-                                if (client.reply.uploading) "Загружаем файлы…" else "Продолжить",
-                                { continueForm(ClientScreen.Review) },
-                                enabled = !client.reply.uploading,
-                            )
-                        else
-                            ActionFooter(
-                                "Сделать новое фото",
-                                takePhoto,
-                                enabled = !loadingFiles,
-                                link = "Выбрать из файлов",
-                                onLink = pickFiles,
-                            )
-                    ClientScreen.Review ->
-                        if (realForm) {
-                            val review = client.review
-                            ActionFooter(
-                                if (review.sending) "Отправляем…" else "Отправить обращение",
-                                {
-                                    client.submitDraft {
-                                        reviewConfirmed = false
-                                        home()
-                                        open(ClientScreen.Sent)
-                                    }
-                                },
-                                enabled = reviewConfirmed && !review.blocked && !review.loading && !review.sending,
-                            )
-                        } else
-                            ActionFooter(
-                                "Отправить обращение",
-                                {
-                                    claimNumber = "ТС-10429"
-                                    open(ClientScreen.Sent)
-                                },
-                                enabled = draft.confirmed,
-                            )
+                    }
                     ClientScreen.Sent ->
-                        if (realClaim) {
-                            val needsInfo = client.claim.details?.status == ClaimStatus.NEEDS_INFO
-                            ActionFooter(
-                                if (needsInfo) "Добавить материалы" else "Следить за обращением",
-                                { open(if (needsInfo) ClientScreen.Request else ClientScreen.Progress) },
-                                link = "К списку обращений",
-                                onLink = ::home,
+                        if (realClaim) DraftSentScreen(client.claim, client::reloadClaim)
+                        else SentScreen(claimNumber)
+                    ClientScreen.Progress ->
+                        if (realClaim)
+                            ClaimProgressScreen(
+                                client.claim,
+                                claimPolicy,
+                                onMaterials = { dialog = "materials" },
+                                onDetails = { dialog = "details" },
+                                onRetry = client::reloadClaim,
                             )
-                        } else
-                            ActionFooter(
-                                "Следить за обращением",
-                                {
-                                    // Отправка пока локальная: показываем демо-ход обработки.
-                                    client.openClaim(null)
-                                    open(ClientScreen.Progress)
-                                },
-                                link = "К списку обращений",
-                                onLink = ::home,
+                        else
+                            ProgressScreen(
+                                shownDraft,
+                                repliedClaim == claimNumber,
+                                onMaterials = { dialog = "materials" },
+                                onDetails = { dialog = "details" },
+                                onReply = { open(ClientScreen.Reply) },
                             )
                     ClientScreen.Request ->
-                        ActionFooter(
-                            "Добавить материалы",
-                            {
-                                val details = client.claim.details
-                                if (realClaim && details != null) {
-                                    client.resetReply()
-                                    // Подставляем текущие значения: сервер принимает и подтверждение прежнего.
-                                    replyFields =
-                                        details.openInfoRequest?.items.orEmpty()
-                                            .mapNotNull { it.fieldName }
-                                            .filter(::isTextField)
-                                            .associateWith { currentFieldValue(details, it) }
-                                }
-                                open(ClientScreen.Reply)
-                            },
-                            enabled = !realClaim || client.claim.details?.openInfoRequest != null,
-                            link = "Открыть исходное обращение",
-                            onLink = { open(ClientScreen.Progress) },
-                        )
+                        if (realClaim) ClaimRequestScreen(client.claim, client::reloadClaim)
+                        else RequestScreen()
                     ClientScreen.Reply ->
-                        if (realClaim) {
-                            val reply = client.reply
-                            ActionFooter(
-                                if (reply.sending) "Отправляем…" else "Отправить дополнение",
-                                {
-                                    val requested =
-                                        client.claim.details?.openInfoRequest?.items.orEmpty()
-                                            .filter { !it.isFulfilled }
-                                            .mapNotNull { it.fieldName }
-                                    client.sendReply(replyFields.filterKeys { it in requested }) {
-                                        home()
-                                        open(ClientScreen.Progress)
-                                    }
+                        if (realClaim)
+                            ClaimReplyScreen(
+                                client.claim,
+                                client.reply,
+                                replyFields,
+                                onField = { name, value ->
+                                    replyFields = replyFields + (name to value)
                                 },
-                                enabled = !reply.uploading && !reply.sending,
-                            )
-                        } else
-                            ActionFooter(
-                                "Отправить дополнение",
-                                {
-                                    repliedClaim = claimNumber
-                                    open(ClientScreen.Progress)
+                                onPickFiles = { item ->
+                                    uploadTarget = UploadTarget.of(item)
+                                    pickFiles()
                                 },
-                                enabled = !loadingFiles,
+                                onTakePhoto = { item ->
+                                    uploadTarget = UploadTarget.of(item)
+                                    takePhoto()
+                                },
+                                onRequest = ::back,
+                                onRetry = client::reloadClaim,
                             )
-                    ClientScreen.Completed -> ActionFooter("К обращениям", ::home, secondary = true)
+                        else
+                            ReplyScreen(
+                                draft,
+                                claimNumber,
+                                attachments.lastOrNull { it.isPhoto },
+                                onRequest = { open(ClientScreen.Request) },
+                                onUpload = pickFiles,
+                                onDocument = { saveDocument(false) },
+                            )
+                    ClientScreen.Completed ->
+                        if (realClaim)
+                            ClaimCompletedScreen(client.claim, client::reloadClaim)
+                        else CompletedScreen { saveDocument(true) }
+                    ClientScreen.Notifications ->
+                        NotificationsScreen(
+                            notifications,
+                            claims.claims.associate { it.id to it.claimNumber },
+                            onReadAll = { if (demo) readDemoNotification() else client.markAllRead() },
+                            onOpen = { item ->
+                                if (demo) readDemoNotification(item.id) else client.markRead(item.id)
+                                val claimId = item.claimId ?: return@NotificationsScreen
+                                val listed = claims.claims.find { it.id == claimId }
+                                if (listed != null) openListedClaim(listed)
+                                else if (!demo) { client.openClaim(claimId); open(ClientScreen.Progress) }
+                            },
+                            onMore = { if (!demo) client.loadMoreNotifications() },
+                            onRetry = { if (!demo) client.loadNotifications() },
+                        )
                 }
             }
+            when (displayedScreen) {
+                ClientScreen.Claims,
+                ClientScreen.Policies,
+                ClientScreen.Profile,
+                ClientScreen.Progress,
+                ClientScreen.Notifications -> Unit
+                ClientScreen.Contract ->
+                    if (realForm)
+                        ActionFooter(
+                            if (client.draft.saving) "Сохраняем…" else "Продолжить",
+                            { client.saveContract { continueForm(ClientScreen.Event) } },
+                            enabled = !client.draft.saving && !client.draft.loading,
+                        )
+                    else ActionFooter("Продолжить", { continueForm(ClientScreen.Event) })
+                ClientScreen.Event ->
+                    if (realForm)
+                        ActionFooter(
+                            if (client.draft.saving) "Сохраняем…" else "К материалам",
+                            { client.saveEvent { continueForm(ClientScreen.Materials) } },
+                            enabled = !client.draft.saving,
+                        )
+                    else
+                        ActionFooter(
+                            "К материалам",
+                            {
+                                errors = validateEvent(draft)
+                                if (errors.isEmpty()) continueForm(ClientScreen.Materials)
+                            },
+                        )
+                ClientScreen.Materials ->
+                    if (realForm)
+                        ActionFooter(
+                            if (client.reply.uploading) "Загружаем файлы…" else "Проверить материалы",
+                            {
+                                // Есть отклонённые или ещё проверяемые фото — сначала экран 05.
+                                val docs = client.draft.selectedType?.documents.orEmpty()
+                                val toReview = client.claim.details?.photosToReview(docs).orEmpty()
+                                if (toReview.isNotEmpty()) open(ClientScreen.PhotoQuality)
+                                else continueForm(ClientScreen.Review)
+                            },
+                            enabled = !client.reply.uploading,
+                        )
+                    else
+                        ActionFooter(
+                            if (loadingFiles) "Добавляем файлы…" else "Проверить материалы",
+                            {
+                                if (photoReplaced) continueForm(ClientScreen.Review)
+                                else open(ClientScreen.PhotoQuality)
+                            },
+                            enabled = !loadingFiles,
+                        )
+                ClientScreen.PhotoQuality ->
+                    if (realForm)
+                        ActionFooter(
+                            if (client.reply.uploading) "Загружаем файлы…" else "Продолжить",
+                            { continueForm(ClientScreen.Review) },
+                            enabled = !client.reply.uploading,
+                        )
+                    else
+                        ActionFooter(
+                            "Сделать новое фото",
+                            takePhoto,
+                            enabled = !loadingFiles,
+                            link = "Выбрать из файлов",
+                            onLink = pickFiles,
+                        )
+                ClientScreen.Review ->
+                    if (realForm) {
+                        val review = client.review
+                        ActionFooter(
+                            if (review.sending) "Отправляем…" else "Отправить обращение",
+                            {
+                                client.submitDraft {
+                                    reviewConfirmed = false
+                                    home()
+                                    open(ClientScreen.Sent)
+                                }
+                            },
+                            enabled = reviewConfirmed && !review.blocked && !review.loading && !review.sending,
+                        )
+                    } else
+                        ActionFooter(
+                            "Отправить обращение",
+                            {
+                                claimNumber = "ТС-10429"
+                                open(ClientScreen.Sent)
+                            },
+                            enabled = draft.confirmed,
+                        )
+                ClientScreen.Sent ->
+                    if (realClaim) {
+                        val needsInfo = client.claim.details?.status == ClaimStatus.NEEDS_INFO
+                        ActionFooter(
+                            if (needsInfo) "Добавить материалы" else "Следить за обращением",
+                            { open(if (needsInfo) ClientScreen.Request else ClientScreen.Progress) },
+                            link = "К списку обращений",
+                            onLink = ::home,
+                        )
+                    } else
+                        ActionFooter(
+                            "Следить за обращением",
+                            {
+                                // Отправка пока локальная: показываем демо-ход обработки.
+                                client.openClaim(null)
+                                open(ClientScreen.Progress)
+                            },
+                            link = "К списку обращений",
+                            onLink = ::home,
+                        )
+                ClientScreen.Request ->
+                    ActionFooter(
+                        "Добавить материалы",
+                        {
+                            val details = client.claim.details
+                            if (realClaim && details != null) {
+                                client.resetReply()
+                                // Подставляем текущие значения: сервер принимает и подтверждение прежнего.
+                                replyFields =
+                                    details.openInfoRequest?.items.orEmpty()
+                                        .mapNotNull { it.fieldName }
+                                        .filter(::isTextField)
+                                        .associateWith { currentFieldValue(details, it) }
+                            }
+                            open(ClientScreen.Reply)
+                        },
+                        enabled = !realClaim || client.claim.details?.openInfoRequest != null,
+                        link = "Открыть исходное обращение",
+                        onLink = { open(ClientScreen.Progress) },
+                    )
+                ClientScreen.Reply ->
+                    if (realClaim) {
+                        val reply = client.reply
+                        ActionFooter(
+                            if (reply.sending) "Отправляем…" else "Отправить дополнение",
+                            {
+                                val requested =
+                                    client.claim.details?.openInfoRequest?.items.orEmpty()
+                                        .filter { !it.isFulfilled }
+                                        .mapNotNull { it.fieldName }
+                                client.sendReply(replyFields.filterKeys { it in requested }) {
+                                    home()
+                                    open(ClientScreen.Progress)
+                                }
+                            },
+                            enabled = !reply.uploading && !reply.sending,
+                        )
+                    } else
+                        ActionFooter(
+                            "Отправить дополнение",
+                            {
+                                repliedClaim = claimNumber
+                                open(ClientScreen.Progress)
+                            },
+                            enabled = !loadingFiles,
+                        )
+                ClientScreen.Completed -> ActionFooter("К обращениям", ::home, secondary = true)
             }
         }
         if (dialog != null)
             ClientDialog(
                 dialog!!,
                 if (dialog == "details") shownDraft else draft,
-                user = client.user,
-                policies = claims.policies,
+                policies = policies.items,
                 claim = client.claim.details.takeIf { realClaim },
-                onLogout = {
-                    dialog = null
-                    home()
-                    if (demo) onDemo() else client.logout()
-                },
-                onDemo = onDemo,
             ) {
                 dialog = null
             }

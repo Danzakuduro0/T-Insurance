@@ -1,5 +1,12 @@
 package com.tinsurance.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -7,20 +14,85 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.tinsurance.app.client.ClientScreen
+import org.jetbrains.compose.resources.painterResource
 import tinsurance.shared.generated.resources.*
 
 @Composable
-fun BrandHeader(onNotifications: () -> Unit, onProfile: () -> Unit, unread: Int = 0) {
+internal fun ClientFrame(
+    showStatusBar: Boolean,
+    screen: ClientScreen?,
+    selectedTab: ClientScreen,
+    onSelectTab: (ClientScreen) -> Unit,
+    signedOut: @Composable () -> Unit,
+    content: @Composable ColumnScope.(ClientScreen) -> Unit,
+) {
+    BoxWithConstraints(
+        Modifier.fillMaxSize()
+            .background(if (showStatusBar) InsuranceColors.Field else Color.White)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .imePadding(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        // Рамка «телефона» — только для сравнения с макетом; иначе раскладка по ширине окна.
+        val windowWidth = if (showStatusBar) WindowWidth.Compact else WindowWidth.of(maxWidth)
+        val frameSize =
+            if (showStatusBar) {
+                Modifier.widthIn(max = 390.dp).heightIn(max = 844.dp)
+            } else {
+                Modifier.widthIn(max = windowWidth.contentMaxWidth)
+            }
+        CompositionLocalProvider(LocalWindowWidth provides windowWidth) {
+            Column(
+                frameSize
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(if (showStatusBar) 24.dp else 0.dp))
+                    .background(Color.White)
+            ) {
+                if (showStatusBar) PreviewStatusBar()
+                ScreenTransition(screen, Modifier.weight(1f).fillMaxWidth()) { displayedScreen ->
+                    if (displayedScreen == null) {
+                        signedOut()
+                    } else if (screen != null) {
+                        Column(Modifier.fillMaxSize()) { content(displayedScreen) }
+                    }
+                }
+                val showNavigation = screen?.showsClientNavigation == true
+                AnimatedVisibility(
+                    visible = showNavigation,
+                    enter = expandVertically(expandFrom = Alignment.Bottom) + fadeIn(),
+                    exit = shrinkVertically(shrinkTowards = Alignment.Bottom) + fadeOut(),
+                ) {
+                    ClientNavigation(selectedTab) { if (showNavigation) onSelectTab(it) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun BrandHeader(
+    profileName: String,
+    onNotifications: () -> Unit,
+    onProfile: () -> Unit,
+    unread: Int = 0,
+) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 20.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -43,23 +115,32 @@ fun BrandHeader(onNotifications: () -> Unit, onProfile: () -> Unit, unread: Int 
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            InsuranceIcon(Res.drawable.bell_header, 24.dp)
+            InsuranceIcon(Res.drawable.bell_header, 24.dp, description = "Уведомления")
             if (unread > 0) UnreadBadge(unread, Modifier.align(Alignment.TopEnd))
         }
         // Круг аватара как в макете (36 px), а нажимается область 44 px вокруг него.
         Box(
             Modifier.size(MinTouchTarget)
                 .clip(CircleShape)
+                .semantics { contentDescription = "Профиль" }
                 .clickable(role = Role.Button, onClickLabel = "Профиль", onClick = onProfile),
             contentAlignment = Alignment.Center,
         ) {
-            Box(
-                Modifier.size(36.dp).background(InsuranceColors.Field, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Caption("АС", color = InsuranceColors.Ink)
-            }
+            ProfileAvatar(profileName, 36.dp)
         }
+    }
+}
+
+@Composable
+internal fun ProfileAvatar(name: String, size: Dp) {
+    val initials = name.trim().split(Regex("\\s+"), limit = 3)
+        .take(2).mapNotNull { it.firstOrNull()?.uppercase() }.joinToString("")
+    Box(
+        Modifier.size(size).background(InsuranceColors.Field, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (initials.isEmpty()) InsuranceIcon(Res.drawable.nav_profile)
+        else Label(initials)
     }
 }
 
@@ -100,47 +181,40 @@ fun BackHeader(title: String, onBack: () -> Unit, step: Int? = null) {
 
 @Composable
 fun ClientNavigation(
-    notificationsSelected: Boolean = false,
-    onClaims: () -> Unit,
-    onPolicies: () -> Unit,
-    onNotifications: () -> Unit,
-    onProfile: () -> Unit,
-    unread: Int = 0,
+    selectedTab: ClientScreen,
+    onSelect: (ClientScreen) -> Unit,
 ) {
-    val labels = listOf("Обращения", "Полисы", "Уведомления", "Профиль")
-    val icons =
-        listOf(
-            if (notificationsSelected) Res.drawable.nav_claims else Res.drawable.nav_claims_active,
-            Res.drawable.nav_policies,
-            if (notificationsSelected) Res.drawable.nav_notifications_active
-            else Res.drawable.nav_notifications,
-            Res.drawable.nav_profile,
-        )
-    val actions = listOf(onClaims, onPolicies, onNotifications, onProfile)
+    val tabs = listOf(
+        Triple(ClientScreen.Claims, "Обращения", Res.drawable.nav_claims),
+        Triple(ClientScreen.Policies, "Полисы", Res.drawable.nav_policies),
+        Triple(ClientScreen.Profile, "Профиль", Res.drawable.nav_profile),
+    )
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = 72.dp)
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .selectableGroup()
     ) {
-        labels.forEachIndexed { index, label ->
-            val selected = index == if (notificationsSelected) 2 else 0
+        tabs.forEach { (tab, label, icon) ->
+            val selected = tab == selectedTab
+            val color by animateColorAsState(
+                if (selected) InsuranceColors.Blue else InsuranceColors.Muted,
+                animationSpec = tween(180),
+                label = "Client tab color",
+            )
             Column(
                 Modifier.weight(1f)
                     .heightIn(min = 56.dp)
-                    .selectable(selected, role = Role.Tab, onClick = actions[index]),
+                    .clip(RoundedCornerShape(12.dp))
+                    .selectable(selected, role = Role.Tab, onClick = { onSelect(tab) }),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
             ) {
-                Box {
-                    InsuranceIcon(icons[index], 23.dp)
-                    if (index == 2 && unread > 0)
-                        UnreadBadge(unread, Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-4).dp))
-                }
+                Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(23.dp), tint = color)
                 Text(
                     label,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (selected) InsuranceColors.Blue else InsuranceColors.Muted,
+                    color = color,
                     textAlign = TextAlign.Center,
                 )
             }
@@ -178,3 +252,13 @@ private fun UnreadBadge(count: Int, modifier: Modifier = Modifier) {
         )
     }
 }
+
+private val ClientScreen.showsClientNavigation: Boolean
+    get() = when (this) {
+        ClientScreen.Claims,
+        ClientScreen.Policies,
+        ClientScreen.Profile,
+        ClientScreen.Progress,
+        ClientScreen.Notifications -> true
+        else -> false
+    }

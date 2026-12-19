@@ -5,7 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 
-enum class ClientScreen(val figmaNode: String) {
+enum class ClientScreen(val figmaNode: String? = null) {
     Claims("8:205"),
     Contract("8:206"),
     Event("8:207"),
@@ -18,6 +18,8 @@ enum class ClientScreen(val figmaNode: String) {
     Reply("8:214"),
     Completed("8:215"),
     Notifications("8:216"),
+    Policies,
+    Profile,
 }
 
 class ClaimDraft {

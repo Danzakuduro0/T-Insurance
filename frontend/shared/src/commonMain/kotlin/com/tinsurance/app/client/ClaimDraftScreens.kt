@@ -23,9 +23,10 @@ import tinsurance.shared.generated.resources.*
 @Composable
 fun DraftContractScreen(
     draft: DraftState,
-    policies: List<PolicyDto>,
+    policies: PoliciesState,
     claimNumber: String?,
     onChange: ((ClaimForm) -> ClaimForm) -> Unit,
+    onRetryPolicies: () -> Unit,
 ) {
     // От 481 px карточки событий и договоров идут по две в ряд (ТЗ 5.2).
     val twoColumns = LocalWindowWidth.current.atLeastMedium
@@ -52,8 +53,15 @@ fun DraftContractScreen(
             }
         }
         Text("Выберите договор", style = MaterialTheme.typography.titleMedium)
-        if (policies.isEmpty()) Notice("Активных договоров нет — оформить обращение не получится.")
-        CardGrid(policies, twoColumns) { policy, cardModifier ->
+        when {
+            policies.error != null -> {
+                Notice(policies.error)
+                TextLink("Повторить загрузку полисов", onRetryPolicies)
+            }
+            policies.items.isEmpty() && policies.loading -> Caption("Загружаем полисы…")
+            policies.items.isEmpty() -> Notice("Активных договоров нет — оформить обращение не получится.")
+        }
+        CardGrid(policies.items, twoColumns) { policy, cardModifier ->
             val selected = draft.form.policyId == policy.id
             InsuranceCard(
                 cardModifier,
