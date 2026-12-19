@@ -29,13 +29,18 @@ data class LoginState(val loading: Boolean = false, val error: String? = null)
 data class ClaimsState(
     val loading: Boolean = false,
     val error: String? = null,
-    val policies: List<PolicyDto> = emptyList(),
     val claims: List<ClaimListItem> = emptyList(),
 ) {
     val active get() = claims.filter { !it.isFinal && it.status != ClaimStatus.DRAFT }
     val drafts get() = claims.filter { it.status == ClaimStatus.DRAFT }
     val completed get() = claims.filter { it.isFinal }
 }
+
+data class PoliciesState(
+    val items: List<PolicyDto> = emptyList(),
+    val loading: Boolean = true,
+    val error: String? = null,
+)
 
 /** Открытое обращение: экраны «Ход обработки» и «Обработка завершена». */
 data class ClaimState(
@@ -137,6 +142,12 @@ class ClientViewModel(
     var claims by mutableStateOf(ClaimsState())
         private set
 
+    var policies by mutableStateOf(PoliciesState())
+        private set
+
+    private var claimsJob: Job? = null
+    private var policiesJob: Job? = null
+
     var claim by mutableStateOf(ClaimState())
         private set
 
@@ -231,7 +242,7 @@ class ClientViewModel(
     fun startNewClaim() {
         resumeLocalDraft()
         reply = ReplyState()
-        draftEditor.startNew(claims.policies.singleOrNull()?.id)
+        draftEditor.startNew(policies.items.singleOrNull()?.id)
     }
 
     fun openDraft(id: Long) {
@@ -358,7 +369,7 @@ class ClientViewModel(
             logoutJob?.join()
             login =
                 try {
-                    // Список обращений загрузит экран Claims, когда появится пользователь.
+                    // Данные загрузятся при открытии нужного экрана.
                     updateSignedInUser(api.login(normalizePhone(phone), password))
                     connectionError = false
                     LoginState()
@@ -371,28 +382,35 @@ class ClientViewModel(
     fun logout() {
         updateSignedInUser(null)
         logoutJob = viewModelScope.launch { api.logout() }
-        claims = ClaimsState()
+        clearClientLists()
         notifications = NotificationsState()
         review = ReviewState()
         openClaim(null)
     }
 
     fun loadClaims() {
-        if (claims.loading) return
+        if (user == null || claimsJob?.isActive == true) return
         claims = claims.copy(loading = true, error = null)
-        viewModelScope.launch {
-            claims =
-                try {
-                    // coroutineScope: ошибка одного запроса не уронит viewModelScope, а придёт в catch.
-                    coroutineScope {
-                        val policies = async { api.policies() }
-                        val list = async { api.claims() }
-                        ClaimsState(policies = policies.await(), claims = list.await())
-                    }
-                } catch (e: ApiException) {
-                    checkSession(e)
-                    claims.copy(loading = false, error = e.message)
-                }
+        claimsJob = viewModelScope.launch {
+            try {
+                claims = ClaimsState(claims = api.claims())
+            } catch (e: ApiException) {
+                checkSession(e)
+                if (!e.unauthorized) claims = claims.copy(loading = false, error = e.message)
+            }
+        }
+    }
+
+    fun loadPolicies() {
+        if (user == null || policiesJob?.isActive == true) return
+        policies = policies.copy(loading = true, error = null)
+        policiesJob = viewModelScope.launch {
+            try {
+                policies = PoliciesState(items = api.policies(), loading = false)
+            } catch (e: ApiException) {
+                checkSession(e)
+                if (!e.unauthorized) policies = policies.copy(loading = false, error = e.message)
+            }
         }
     }
 
@@ -508,11 +526,18 @@ class ClientViewModel(
         if (e.status == 0) connectionError = true
         if (e.unauthorized) {
             updateSignedInUser(null)
-            claims = ClaimsState()
+            clearClientLists()
             notifications = NotificationsState()
             openClaim(null)
             login = LoginState(error = e.message)
         }
+    }
+
+    private fun clearClientLists() {
+        claimsJob?.cancel()
+        policiesJob?.cancel()
+        claims = ClaimsState()
+        policies = PoliciesState()
     }
 
     init {

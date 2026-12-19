@@ -1,9 +1,19 @@
 package com.tinsurance.app.client
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.tinsurance.app.ui.*
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
@@ -12,6 +22,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import org.jetbrains.compose.resources.DrawableResource
 import ru.tinsurance.api.ClaimStatus
 import ru.tinsurance.api.PolicyDto
 import ru.tinsurance.api.mobile.ClaimListItem
@@ -20,6 +31,7 @@ import tinsurance.shared.generated.resources.*
 @Composable
 fun ClaimsScreen(
     state: ClaimsState,
+    policy: PolicyDto?,
     tab: Int,
     onTab: (Int) -> Unit,
     onNew: () -> Unit,
@@ -28,33 +40,32 @@ fun ClaimsScreen(
     onRetry: () -> Unit,
     onResumeLocal: (() -> Unit)? = null,
 ) {
-    ScreenBody(spacing = 10.dp) {
-        PageTitle("Обращения")
-        InsuranceButton("Сообщить о случае", onNew)
+    ScreenBody {
+        ClientTitle("Обращения")
+        ClientButton("Сообщить о случае", onNew, icon = Res.drawable.ic_plus)
         if (onResumeLocal != null) TextLink("Продолжить черновик с этого устройства", onResumeLocal)
-        state.policies.firstOrNull()?.let { policy ->
-            InsuranceCard(background = InsuranceColors.Field, border = null, onClick = onPolicies) {
-                InfoRow(
-                    Res.drawable.car_small,
-                    "${policy.carName} · ${productName(policy.product)}",
-                    "${policy.policyNumber} · до ${formatDate(policy.validTo, withYear = true)}",
-                    trailing = Res.drawable.chevron_small,
-                )
-            }
+        if (policy != null) {
+            ClaimShortcut(
+                icon = Res.drawable.ic_car,
+                title = "${policy.carName} · ${productName(policy.product)}",
+                subtitle = "${policy.policyNumber} · до ${formatDate(policy.validTo, withYear = true)}",
+                onClick = onPolicies,
+            )
         }
-        SegmentedTabs(
-            listOf(
-                "Активные ${state.active.size}",
-                "Черновики ${state.drafts.size}",
-                "Завершённые",
-            ),
-            tab,
-            onTab,
-        )
+
+        val active = state.active
+        val drafts = state.drafts
+        Box(Modifier.padding(top = 8.dp, bottom = 4.dp)) {
+            SegmentedTabs(
+                listOf("Активные ${active.size}", "Черновики ${drafts.size}", "Завершённые"),
+                tab,
+                onSelect = onTab,
+            )
+        }
         val shown =
             when (tab) {
-                0 -> state.active
-                1 -> state.drafts
+                0 -> active
+                1 -> drafts
                 else -> state.completed
             }
         when {
@@ -73,52 +84,123 @@ fun ClaimsScreen(
                 )
         }
         for (claim in shown) {
-            if (claim.status == ClaimStatus.DRAFT) {
-                InsuranceCard(
-                    background = InsuranceColors.Field,
-                    border = null,
-                    padding = 10.dp,
-                    onClick = { onOpen(claim) },
-                ) {
-                    InfoRow(
-                        Res.drawable.file_draft,
-                        "Черновик № ${claim.claimNumber}",
-                        "Продолжить заполнение",
-                        trailing = Res.drawable.chevron_small,
+            key(claim.id) {
+                if (claim.status == ClaimStatus.DRAFT) {
+                    ClaimShortcut(
+                        icon = Res.drawable.ic_file,
+                        title = "Черновик № ${claim.claimNumber}",
+                        subtitle = "Продолжить заполнение",
+                        onClick = { onOpen(claim) },
                     )
+                } else {
+                    ClaimCard(claim) { onOpen(claim) }
                 }
-            } else ClaimCard(claim) { onOpen(claim) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClaimShortcut(icon: DrawableResource, title: String, subtitle: String, onClick: () -> Unit) {
+    ClientCard(background = ClientColors.Field, border = null, padding = 14.dp, onClick = onClick) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 50.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(44.dp).background(Color.White, RoundedCornerShape(13.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                ClientIcon(icon, 26.dp)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Label(title)
+                Caption(subtitle)
+            }
+            ClientIcon(Res.drawable.ic_chev, 18.dp, ClientColors.Muted)
         }
     }
 }
 
 @Composable
 private fun ClaimCard(claim: ClaimListItem, onClick: () -> Unit) {
-    InsuranceCard(onClick = onClick) {
-        Caption("№ ${claim.claimNumber} · ${formatDate(claim.eventAt ?: claim.createdAt)}")
-        Label(claim.eventTypeName ?: "Тип события не указан")
-        val (background, color) = statusColors(claim.status)
-        StatusBadge(claim.statusTitle, background, color)
-        when {
-            claim.actionRequired ->
-                TextLink(
-                    claim.actionMessage ?: "Добавить материалы",
-                    onClick,
-                    Res.drawable.file_link,
+    ClientCard(padding = 0.dp, spacing = 0.dp, onClick = onClick) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Caption(
+                    "№ ${claim.claimNumber}  ·  ${formatDate(claim.eventAt ?: claim.createdAt)}",
+                    Modifier.weight(1f),
                 )
-            claim.isFinal -> TextLink("Открыть сводку", onClick)
-            else -> claim.actionMessage?.let { Caption(it) }
+                ClientIcon(Res.drawable.ic_chev, 18.dp, ClientColors.Muted)
+            }
+            Text(
+                text = claim.eventTypeName ?: "Тип события не указан",
+                modifier = Modifier.padding(top = 6.dp, bottom = 10.dp),
+                style = MaterialTheme.typography.labelLarge,
+                fontSize = 17.sp,
+                lineHeight = 22.sp,
+                letterSpacing = (-0.4).sp,
+            )
+            ClaimStatusPill(claim)
+            if (!claim.actionRequired && !claim.isFinal) {
+                claim.actionMessage?.let { Caption(it, Modifier.padding(top = 8.dp)) }
+            }
+        }
+        if (claim.actionRequired || claim.isFinal) {
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = ClientColors.Line)
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val icon = if (claim.actionRequired) Res.drawable.ic_clip else Res.drawable.ic_file
+                ClientIcon(icon, 19.dp, ClientColors.Blue)
+                Text(
+                    text = if (claim.actionRequired) claim.actionMessage ?: "Добавить материалы" else "Открыть сводку",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontSize = 14.sp,
+                    color = ClientColors.Blue,
+                )
+            }
         }
     }
 }
 
+@Composable
+private fun ClaimStatusPill(claim: ClaimListItem) {
+    val (background, color) = statusColors(claim.status)
+    Row(
+        Modifier.background(background, RoundedCornerShape(16.dp))
+            .heightIn(min = 31.dp)
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ClientIcon(statusIcon(claim.status), 16.dp, color)
+        Text(
+            claim.statusTitle,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = color,
+        )
+    }
+}
+
+internal fun statusIcon(status: ClaimStatus): DrawableResource =
+    when (status) {
+        ClaimStatus.NEEDS_INFO, ClaimStatus.CANCELLED -> Res.drawable.ic_alert
+        ClaimStatus.COMPLETED -> Res.drawable.ic_check
+        else -> Res.drawable.ic_clock
+    }
+
 fun statusColors(status: ClaimStatus): Pair<Color, Color> =
     when (status) {
-        ClaimStatus.NEEDS_INFO -> InsuranceColors.AmberSoft to InsuranceColors.Amber
-        ClaimStatus.COMPLETED -> InsuranceColors.GreenSoft to InsuranceColors.Green
-        ClaimStatus.CANCELLED -> InsuranceColors.RedSoft to InsuranceColors.Red
-        ClaimStatus.DRAFT -> InsuranceColors.Field to InsuranceColors.Muted
-        else -> InsuranceColors.BlueSoft to InsuranceColors.Blue
+        ClaimStatus.NEEDS_INFO -> ClientColors.AmberSoft to ClientColors.Amber
+        ClaimStatus.COMPLETED -> ClientColors.GreenSoft to ClientColors.Green
+        ClaimStatus.CANCELLED -> ClientColors.RedSoft to ClientColors.Red
+        ClaimStatus.DRAFT -> ClientColors.Field to ClientColors.Muted
+        else -> ClientColors.BlueSoft to ClientColors.Blue
     }
 
 fun productName(code: String) =
