@@ -48,20 +48,22 @@ fun AdminApp(
             open(AdminScreen.Queue)
         },
             onProfile = { info = "profile" }, onNotifications = { info = "notifications" }) {
-            when (screen) {
-                AdminScreen.Overview -> AdminOverviewScreen(state,
-                    onDistribute = { distribute(state.unassigned.map { it.number }) },
-                    onOpen = { distribute(listOf(it)) }, onTasks = {
-                        open(AdminScreen.Queue)
-                        queueStatus = "Проверка материалов"
-                    })
-                AdminScreen.Team -> AdminTeamScreen(state, selected,
-                    onAssigned = { info = "Обращения переназначены. Изменения записаны в журнал." })
-                AdminScreen.Rules -> AdminRulesScreen(state.rules, state::saveRules,
-                    onSaved = { info = "Правила сохранены для новых обращений." })
-                AdminScreen.Queue -> AdminQueueScreen(state.claims, search, { search = it }, queueStatus,
-                    onAssign = { distribute(listOf(it)) })
-                AdminScreen.Journal -> AdminJournalScreen(state.events)
+            ScreenTransition(screen, Modifier.fillMaxSize()) { displayedScreen ->
+                when (displayedScreen) {
+                    AdminScreen.Overview -> AdminOverviewScreen(state,
+                        onDistribute = { distribute(state.unassigned.map { it.number }) },
+                        onOpen = { distribute(listOf(it)) }, onTasks = {
+                            open(AdminScreen.Queue)
+                            queueStatus = "Проверка материалов"
+                        })
+                    AdminScreen.Team -> AdminTeamScreen(state, selected,
+                        onAssigned = { info = "Обращения переназначены. Изменения записаны в журнал." })
+                    AdminScreen.Rules -> AdminRulesScreen(state.rules, state::saveRules,
+                        onSaved = { info = "Правила сохранены для новых обращений." })
+                    AdminScreen.Queue -> AdminQueueScreen(state.claims, search, { search = it }, queueStatus,
+                        onAssign = { distribute(listOf(it)) })
+                    AdminScreen.Journal -> AdminJournalScreen(state.events)
+                }
             }
         }
         if (info != null) AlertDialog(
@@ -110,7 +112,7 @@ internal fun AdminLayout(
                 AdminSidebar(screen, onOpen, onProfile, screens, profileName)
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     AdminHeader(search, onSearch, onNotifications, onProfile, profileName)
-                    Box(Modifier.weight(1f).fillMaxWidth()) { key(screen) { content() } }
+                    Box(Modifier.weight(1f).fillMaxWidth()) { content() }
                 }
             }
         }

@@ -115,20 +115,22 @@ fun OperatorApp(initialScreen: OperatorScreen = OperatorScreen.Queue, onClient: 
             onHelp = { info = "help" },
             onProfile = { info = "profile" },
         ) {
-            when (screen) {
-                OperatorScreen.Queue -> OperatorQueueScreen(state.claims, search, mine,
-                    onOpen = { number = it; photo = 0; open(OperatorScreen.Case) }, onTake = ::take)
-                OperatorScreen.Case -> OperatorCaseScreen(claim,
-                    onMaterials = { photo = it; open(OperatorScreen.Materials) },
-                    onHistory = { open(OperatorScreen.History) },
-                    onCorrect = { photo = 0; open(OperatorScreen.Materials); overlay = "correction" },
-                    onRequest = { overlay = "request" }, onComplete = { completing = true },
-                    onTake = { take(number) }, onDownload = ::saveFile)
-                OperatorScreen.Materials -> OperatorMaterialsScreen(claim, photo, state.correction(number, photo),
-                    onSelect = { photo = it }, onCorrect = { overlay = "correction" },
-                    onRequest = { overlay = "request" }, onDownload = ::saveFile)
-                OperatorScreen.History -> OperatorHistoryScreen(claim, state.history(number))
-                OperatorScreen.Correction, OperatorScreen.Request -> Unit
+            ScreenTransition(screen, Modifier.fillMaxSize()) { displayedScreen ->
+                when (displayedScreen) {
+                    OperatorScreen.Queue -> OperatorQueueScreen(state.claims, search, mine,
+                        onOpen = { number = it; photo = 0; open(OperatorScreen.Case) }, onTake = ::take)
+                    OperatorScreen.Case -> OperatorCaseScreen(claim,
+                        onMaterials = { photo = it; open(OperatorScreen.Materials) },
+                        onHistory = { open(OperatorScreen.History) },
+                        onCorrect = { photo = 0; open(OperatorScreen.Materials); overlay = "correction" },
+                        onRequest = { overlay = "request" }, onComplete = { completing = true },
+                        onTake = { take(number) }, onDownload = ::saveFile)
+                    OperatorScreen.Materials -> OperatorMaterialsScreen(claim, photo, state.correction(number, photo),
+                        onSelect = { photo = it }, onCorrect = { overlay = "correction" },
+                        onRequest = { overlay = "request" }, onDownload = ::saveFile)
+                    OperatorScreen.History -> OperatorHistoryScreen(claim, state.history(number))
+                    OperatorScreen.Correction, OperatorScreen.Request -> Unit
+                }
             }
         }
         if (overlay == "correction") OperatorCorrectionDialog(claim, photo, state.correction(number, photo),

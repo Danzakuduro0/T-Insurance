@@ -1,8 +1,7 @@
 package com.tinsurance.app.client
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
@@ -12,7 +11,6 @@ import ru.tinsurance.api.ClaimField
 import ru.tinsurance.api.ClaimFileDto
 import ru.tinsurance.api.FieldValueType
 import ru.tinsurance.api.FileStatus
-import ru.tinsurance.api.PolicyDto
 import ru.tinsurance.api.mobile.ClaimDetails
 import ru.tinsurance.api.mobile.FormDocumentDto
 import ru.tinsurance.api.mobile.FormFieldDto
@@ -23,58 +21,55 @@ import tinsurance.shared.generated.resources.*
 @Composable
 fun DraftContractScreen(
     draft: DraftState,
-    policies: List<PolicyDto>,
+    policies: PoliciesState,
     claimNumber: String?,
     onChange: ((ClaimForm) -> ClaimForm) -> Unit,
+    onRetryPolicies: () -> Unit,
 ) {
     // От 481 px карточки событий и договоров идут по две в ряд (ТЗ 5.2).
     val twoColumns = LocalWindowWidth.current.atLeastMedium
-    ScreenBody {
-        PageTitle("Что случилось?")
+    val draftNotice = when {
+        draft.eventTypes.isEmpty() || draft.error != null || draft.saving || draft.loading -> null
+        claimNumber != null -> "Черновик № $claimNumber сохранён"
+        else -> "Форма сохраняется на этом устройстве"
+    }
+    ContractStep(draftNotice) {
         if (draft.eventTypes.isEmpty()) {
             if (draft.error != null) Notice(draft.error) else Caption("Загружаем виды событий…")
-            return@ScreenBody
+            return@ContractStep
         }
         CardGrid(draft.eventTypes, twoColumns) { type, cardModifier ->
-            val selected = draft.form.eventType == type.code
-            InsuranceCard(
-                cardModifier,
-                border = if (selected) InsuranceColors.Yellow else InsuranceColors.Line,
-                padding = 16.dp,
-                onClick = { onChange { it.copy(eventType = type.code) } },
-            ) {
-                InfoRow(
-                    Res.drawable.car_small,
-                    type.name,
-                    "Нужно: " + type.documents.joinToString(", ") { "${it.name} (${it.minCount})" },
-                    trailing = if (selected) Res.drawable.check_muted else null,
-                )
-            }
+            ContractOption(
+                image = Res.drawable.ic_car,
+                title = type.name,
+                subtitle = type.documents.joinToString(", ") { "${it.name} (${it.minCount})" }
+                    .let { if (it.isEmpty()) "" else "Нужно: $it" },
+                isSelected = draft.form.eventType == type.code,
+                modifier = cardModifier,
+                onSelect = { onChange { it.copy(eventType = type.code) } },
+            )
         }
-        Text("Выберите договор", style = MaterialTheme.typography.titleMedium)
-        if (policies.isEmpty()) Notice("Активных договоров нет — оформить обращение не получится.")
-        CardGrid(policies, twoColumns) { policy, cardModifier ->
-            val selected = draft.form.policyId == policy.id
-            InsuranceCard(
-                cardModifier,
-                border = if (selected) InsuranceColors.Yellow else InsuranceColors.Line,
-                padding = 16.dp,
-                onClick = { onChange { it.copy(policyId = policy.id) } },
-            ) {
-                InfoRow(
-                    Res.drawable.shield_small,
-                    policy.carName,
-                    "${productName(policy.product)} · ${policy.policyNumber} · до " +
-                        formatDate(policy.validTo, withYear = true),
-                    trailing = if (selected) Res.drawable.check_muted else Res.drawable.chevron_small,
-                )
+        ContractHeading()
+        when {
+            policies.error != null -> {
+                Notice(policies.error)
+                TextLink("Повторить загрузку полисов", onRetryPolicies)
             }
+            policies.items.isEmpty() && policies.loading -> Caption("Загружаем полисы…")
+            policies.items.isEmpty() -> Notice("Активных договоров нет — оформить обращение не получится.")
+        }
+        CardGrid(policies.items, twoColumns) { policy, cardModifier ->
+            ContractOption(
+                image = Res.drawable.ic_shield,
+                title = policy.carName,
+                subtitle = "${productName(policy.product)} · ${policy.policyNumber} · до " +
+                    formatDate(policy.validTo, withYear = true),
+                isSelected = draft.form.policyId == policy.id,
+                modifier = cardModifier,
+                onSelect = { onChange { it.copy(policyId = policy.id) } },
+            )
         }
         draft.error?.let { Notice(it) }
-        Caption(
-            if (claimNumber != null) "Черновик № $claimNumber сохранён"
-            else "Форма сохраняется на этом устройстве"
-        )
     }
 }
 
@@ -88,17 +83,20 @@ private fun <T> CardGrid(
     twoColumns: Boolean,
     card: @Composable (item: T, modifier: Modifier) -> Unit,
 ) {
-    if (!twoColumns) {
-        for (item in items) card(item, Modifier.fillMaxWidth())
-        return
-    }
-    for (row in items.chunked(2)) {
-        Row(
-            Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            for (item in row) card(item, Modifier.weight(1f).fillMaxHeight())
-            if (row.size == 1) Spacer(Modifier.weight(1f))
+    if (items.isEmpty()) return
+    Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+        if (!twoColumns) {
+            for (item in items) card(item, Modifier.fillMaxWidth())
+            return@Column
+        }
+        for (row in items.chunked(2)) {
+            Row(
+                Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                for (item in row) card(item, Modifier.weight(1f).fillMaxHeight())
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
         }
     }
 }

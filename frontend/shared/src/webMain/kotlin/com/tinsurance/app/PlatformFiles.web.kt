@@ -47,7 +47,7 @@ internal actual fun rememberPlatformFileDownload(onError: (String) -> Unit): (St
                 val link = document.createElement("a") as HTMLAnchorElement
                 link.href = url
                 link.download = name
-                document.body?.appendChild(link)
+                document.body.appendChild(link)
                 try {
                     link.click()
                 } finally {
@@ -62,6 +62,7 @@ internal actual fun rememberPlatformFileDownload(onError: (String) -> Unit): (St
     }
 
 @Composable
+@OptIn(ExperimentalWasmJsInterop::class)
 internal actual fun rememberPdfPreview(onError: (String) -> Unit): ((suspend () -> ByteArray) -> Unit)? {
     val scope = rememberCoroutineScope()
     return preview@{ load ->
@@ -86,6 +87,7 @@ internal actual fun rememberPdfPreview(onError: (String) -> Unit): ((suspend () 
     }
 }
 
+@OptIn(ExperimentalWasmJsInterop::class)
 private fun ByteArray.blobUrl(mimeType: String): String {
     val blob = Blob(listOf(toArrayBuffer()).toJsArray(), blobOptions(mimeType))
     return URL.createObjectURL(blob)

@@ -63,11 +63,11 @@ docker compose --profile app up -d --build
 
 ## Экраны
 
-[Предпросмотр всех 12 экранов](docs/client-screens.png)
+[Обновлённый макет шести экранов](docs/client-ui.svg) · [Исходный макет всего сценария](docs/client-screens.png)
 
 | № | Экран | Функция | Ссылка в Web |
 |---|---|---|---|
-| 01 | Мои обращения | `ClaimsScreen` | `#Claims` |
+| 01 | Обращения | `ClaimsScreen` | `#Claims` |
 | 02 | Договор и тип события | `ContractScreen` | `#Contract` |
 | 03 | Обстоятельства и контакты | `EventScreen` | `#Event` |
 | 04 | Фото и документы | `MaterialsScreen` | `#Materials` |
@@ -79,6 +79,8 @@ docker compose --profile app up -d --build
 | 10 | Ответ на запрос | `ReplyScreen` | `#Reply` |
 | 11 | Обработка завершена | `CompletedScreen` | `#Completed` |
 | 12 | Центр уведомлений | `NotificationsScreen` | `#Notifications` |
+| — | Мои полисы | `PoliciesScreen` | `#Policies` |
+| — | Профиль | `ProfileScreen` | `#Profile` |
 
 Добавьте нужный фрагмент к адресу открытого Web-приложения, например `/#Review`.
 По такой ссылке экран показывается в рамке телефона 390 × 844 для сравнения с макетом; обычный запуск
@@ -183,8 +185,8 @@ FileKit открывает системный выбор файлов на вс�
 или завершает рассмотрение (см. `backend/docs/NOTIFICATIONS.md`). Вход сохраняется между запусками:
 refresh-токен и id установки лежат в `SessionStorage` (Web — `localStorage`, Android — `SharedPreferences`
 приложения, iOS — `NSUserDefaults`), access-токен — только в памяти. При запуске приложение входит
-по сохранённому токену; «Выйти» в профиле его удаляет. Вкладки «Полисы» и «Профиль» открывают диалоги,
-поскольку отдельных клиентских экранов для них в макете нет.
+по сохранённому токену. «Выйти» в профиле удаляет его. В нижней панели доступны вкладки «Обращения»,
+«Полисы» и «Профиль». Центр уведомлений открывается через колокольчик в шапке.
 
 Демо-версии экранов остались только для демосценария («Выбрать роль» → «Клиент»), ссылок `#Экран`
 и `@Preview`: там данные, статусы и предупреждение о тёмном фото взяты из макета, запросы в backend
@@ -196,12 +198,13 @@ Inter распространяется по SIL Open Font License; текст л
 
 ```bash
 ./gradlew :shared:compileKotlinJs :shared:compileKotlinWasmJs
-./gradlew :shared:jsBrowserTest
-./gradlew :androidApp:assembleDebug
+./gradlew :shared:jsBrowserTest :shared:testAndroidHostTest
+./gradlew :androidApp:assembleDebug :androidApp:lintDebug
 ```
 
 Для браузерных тестов нужен Chrome/Chromium. `ClaimValidationTest` проверяет календарные даты,
 обязательные поля, адрес почты и ограничения вложений.
+`ClientListsTest` проверяет независимую загрузку полисов и обращений, обработку ошибок и запоздалых ответов после выхода.
 `OperatorStateTest` проверяет фильтры очереди, защиту чужих и завершённых обращений, обязательные поля,
 назначение исполнителя и сохранение исправлений в истории.
 

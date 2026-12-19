@@ -110,7 +110,8 @@ fun OperatorMaterialsScreen(
                         val width = maxWidth
                         Box(Modifier.fillMaxSize().graphicsLayer(scaleX = zoom / 100f, scaleY = zoom / 100f)) {
                             if (file != null && loadPhoto != null) {
-                                val area = remember(item?.analysis?.damageArea) { DamageArea.from(item?.analysis?.damageArea) }
+                                val damageArea = item.analysis?.damageArea
+                                val area = remember(damageArea) { DamageArea.from(damageArea) }
                                 key(file.id) { StoredOperatorPhoto(file, loadPhoto, area) }
                             } else if (card == null) OperatorPhoto(Modifier.fillMaxSize())
                             // Область повреждения экспортирована из Figma отдельно от фотографии.

@@ -61,6 +61,7 @@ private fun WebPublicContent(fragment: String, navigate: (String) -> Unit) {
     if (clientScreen != null || operatorScreen != null || adminScreen != null || showDemo) {
         App(
             showStatusBar = clientScreen != null,
+            initialDemoClient = clientScreen != null,
             initialScreen = clientScreen ?: ClientScreen.Claims,
             initialOperatorScreen = operatorScreen,
             initialAdminScreen = adminScreen,
